@@ -1,0 +1,72 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+*.pem
+*.key
+*.pfx
+*.p12
+.streamlit/secrets.toml
+
+# Private bank receipts and financial data
+bank_slips/
+bank-slips/
+receipts/
+private/
+private_data/
+financial_data/
+uploads/
+data/
+exports/
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.sqlite
+*.sqlite3
+.live-demo/
+
+# Generated reports
+reports/
+generated_reports/
+artifacts/
+
+# Python environments and caches
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+.spending-demo.sqlite3*
+
+# Local SQL credentials, certificate downloads and publication staging
+.pgpass
+pgpass.conf
+pg_service.conf
+.netrc
+*.crt
+*.sql.gz
+*.dump
+*.backup
+*.bson
+*.pdf
+*.log
+*.sqlite3-*
+.publish/
+.migration-rehearsal/
+
+# Local databases, backups and archives
+*.db
+*.db-*
+*.sql.bak
+*.sql.zip
+.local-archive/

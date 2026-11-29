@@ -1,0 +1,100 @@
+import unittest
+from dataclasses import replace
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from pymongo.errors import DuplicateKeyError
+
+from services.mvp import Expense, StoreError, open_store
+from services.production import API_URL, COLLECTION, DATABASE, POOLER_HOST, PROJECT_REF, ProductionReader
+
+
+class ProductionTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = {
+            "SPENDING_MODE": "production",
+            "SUPABASE_PROD_PROJECT_REF": PROJECT_REF,
+            "SUPABASE_PROD_URL": API_URL,
+            "SUPABASE_PROD_PUBLISHABLE_KEY": "sb_publishable_fixture",
+            "SUPABASE_PROD_DB_HOST": POOLER_HOST,
+            "SUPABASE_PROD_DB_CA": str(Path(__file__).resolve()),
+            "SUPABASE_PROD_DB_PASSWORD": "fixture-password",
+            "SUPABASE_PROD_OWNER_UUID": "00000000-0000-0000-0000-000000000011",
+            "SUPABASE_PROD_CATEGORY_IDS": '{"Food":"00000000-0000-0000-0000-000000000012"}',
+            "DISCORD_PROD_OWNER_ID": "11",
+            "DISCORD_PROD_APPLICATION_ID": "21",
+            "DISCORD_PROD_GUILD_ID": "22",
+            "MONGODB_PROD_HOST": "fixture.example.mongodb.net",
+            "MONGODB_PROD_URI": "mongodb+srv://fixture:fixture@fixture.example.mongodb.net",
+        }
+        self.expense = Expense(11, 21, 31, datetime.now(timezone.utc), Decimal("1.25"), "Food")
+
+    def test_default_gate_blocks_before_any_connection(self):
+        store = open_store(self.settings)
+        with patch.object(store, "mongo") as mongo, patch.object(store, "postgres") as postgres:
+            with self.assertRaisesRegex(StoreError, "disabled"):
+                store.save(self.expense)
+            mongo.assert_not_called()
+            postgres.assert_not_called()
+
+    def test_wrong_targets_and_tls_overrides_are_rejected(self):
+        for key, value in (
+            ("SUPABASE_PROD_DB_HOST", "other.pooler.supabase.com"),
+            ("SUPABASE_PROD_PROJECT_REF", "wrong"),
+            ("MONGODB_PROD_URI", self.settings["MONGODB_PROD_URI"] + "?tlsInsecure=true"),
+        ):
+            with self.subTest(setting=key), self.assertRaises(StoreError):
+                open_store({**self.settings, key: value})
+
+    def test_wrong_actor_or_application_cannot_reach_storage(self):
+        store = open_store({**self.settings, "SPENDING_PROD_WRITES_ENABLED": "verified"})
+        with patch.object(store, "mongo") as mongo:
+            for expense in (replace(self.expense, actor=12), replace(self.expense, application=99)):
+                with self.assertRaisesRegex(StoreError, "scope"):
+                    store.save(expense)
+            mongo.assert_not_called()
+
+    def test_partial_sql_failure_recovers_same_event_and_rejects_changed_payload(self):
+        store = open_store({**self.settings, "SPENDING_PROD_WRITES_ENABLED": "verified"})
+        client = MagicMock()
+        client.__enter__.return_value = client
+        collection = client[DATABASE][COLLECTION]
+        pending = store.event(self.expense)
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        connection.execute.return_value.fetchone.return_value = ("synthetic-row",)
+        with patch.object(store, "mongo", return_value=client), patch.object(
+            store, "postgres", side_effect=[OSError, connection]
+        ), patch.object(store, "check_writer"):
+            with self.assertRaisesRegex(StoreError, "could not be confirmed"):
+                store.save(self.expense)
+            self.assertEqual(collection.insert_one.call_args.args[0]["status"], "pending")
+            collection.update_one.assert_not_called()
+            collection.find.return_value.sort.return_value.limit.return_value = [pending]
+            self.assertEqual(store.recover(), (1, 0))
+            self.assertEqual(collection.update_one.call_args.args[1]["$set"]["status"], "committed")
+            collection.insert_one.side_effect = DuplicateKeyError("duplicate")
+            collection.find_one.return_value = {**pending, "status": "committed"}
+            store.save(self.expense)
+            with self.assertRaisesRegex(StoreError, "conflicts"):
+                store.save(replace(self.expense, note="changed"))
+
+    def test_reader_scopes_queries_to_owner_resolved_by_auth(self):
+        reader = ProductionReader(self.settings)
+        reader.session_token = "synthetic-session"
+        calls = []
+
+        def read(path, token):
+            calls.append((path, token))
+            return {"id": self.settings["SUPABASE_PROD_OWNER_UUID"]} if path == "/auth/v1/user" else []
+
+        with patch.object(reader, "request", side_effect=read):
+            self.assertEqual(reader.list_expenses(0), [])
+        self.assertEqual(calls[0], ("/auth/v1/user", "synthetic-session"))
+        self.assertTrue(all(self.settings["SUPABASE_PROD_OWNER_UUID"] in path for path, _ in calls[1:]))
+
+
+if __name__ == "__main__":
+    unittest.main()

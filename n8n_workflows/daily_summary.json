@@ -1,0 +1,233 @@
+{
+  "name": "Money Insight Daily Summary",
+  "nodes": [
+    {
+      "id": "e11c5b49-d240-40c3-863b-190e8cacfeef",
+      "name": "Run summary demo manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "590e6d53-b668-497f-b718-4e9ede135913",
+      "name": "Preview local summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:8765/summary",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000
+        }
+      }
+    },
+    {
+      "id": "3bbd108d-4871-49f9-b7c2-2ff584614ebe",
+      "name": "Daily at 23:59 Bangkok",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "59 23 * * *"
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "265a04a4-d158-4c43-b364-adb09a331e45",
+      "name": "Send private Discord summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        200
+      ],
+      "disabled": true,
+      "notes": "Keep disabled until approved. The URL resolves only for a one-to-one DM with the selected development owner. Keep retries off.",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ (() => {\n  const owner = $('Set test recipient').first().json.recipientId;\n  if ($json.type !== 1 || $json.recipients?.length !== 1 || $json.recipients[0].id !== owner ||\n      typeof $json.id !== 'string' || !/^[1-9][0-9]{0,19}$/.test($json.id)) {\n    throw new Error('Discord returned an unexpected DM channel.');\n  }\n  return 'https://discord.com/api/v10/channels/' + $json.id + '/messages';\n})() }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { content: $('Set test recipient').first().json.summary, allowed_mentions: { parse: [] } } }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "retryOnFail": false
+    },
+    {
+      "id": "ba9e782c-3dac-44db-aaef-44e50378dd40",
+      "name": "Set test recipient",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        200
+      ],
+      "disabled": true,
+      "parameters": {
+        "jsCode": "const recipientId = 'REPLACE_WITH_SPENDING_OWNER_DISCORD_ID';\nconst { summary } = $input.first().json;\nif (!/^[1-9][0-9]{0,19}$/.test(recipientId) || BigInt(recipientId) >= 2n ** 64n) {\n  throw new Error('Set the development owner Discord User ID from the local configuration.');\n}\nif (typeof summary !== 'string' || !summary.trim() || summary.length > 2000) {\n  throw new Error('The summary is missing or too long for a Discord message.');\n}\nreturn [{ json: { recipientId, summary } }];"
+      }
+    },
+    {
+      "id": "99edfcea-69b7-4574-a8e8-5c2577474a25",
+      "name": "Open development owner DM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        200
+      ],
+      "disabled": true,
+      "parameters": {
+        "method": "POST",
+        "url": "https://discord.com/api/v10/users/@me/channels",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { recipient_id: $json.recipientId } }}",
+        "options": {
+          "timeout": 5000
+        }
+      }
+    },
+    {
+      "id": "3b5c6449-6911-48af-86a9-3c26251897ce",
+      "name": "Claim daily summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8765/summary/daily-delivery",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000
+        }
+      }
+    },
+    {
+      "id": "a3748713-3ae3-454a-90d4-3f31385fa3a4",
+      "name": "Continue only on a new daily claim",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first();\nreturn item.json.claimed === true ? [item] : [];"
+      }
+    }
+  ],
+  "connections": {
+    "Run summary demo manually": {
+      "main": [
+        [
+          {
+            "node": "Preview local summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preview local summary": {
+      "main": [
+        [
+          {
+            "node": "Set test recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set test recipient": {
+      "main": [
+        [
+          {
+            "node": "Open development owner DM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open development owner DM": {
+      "main": [
+        [
+          {
+            "node": "Send private Discord summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily at 23:59 Bangkok": {
+      "main": [
+        [
+          {
+            "node": "Claim daily summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim daily summary": {
+      "main": [
+        [
+          {
+            "node": "Continue only on a new daily claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continue only on a new daily claim": {
+      "main": [
+        [
+          {
+            "node": "Set test recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "Asia/Bangkok"
+  },
+  "active": false
+}

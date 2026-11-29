@@ -1,0 +1,11 @@
+discord.py>=2.7,<3
+aiohttp>=3.7.4,<4
+pymongo>=4.6,<5
+python-dotenv>=1,<2
+streamlit>=1.55,<2
+altair>=5,<7
+tzdata
+Pillow>=10,<13
+psycopg[binary]>=3.2,<4
+fpdf2>=2.8.4,<3
+uharfbuzz>=0.40,<1

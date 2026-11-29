@@ -1,0 +1,58 @@
+{
+  "name": "Generate & Send PDF Now",
+  "nodes": [
+    {
+      "id": "dfc6f034-052a-4353-be22-7bc95876e03a",
+      "name": "Generate & Send PDF Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "adc5047c-f12e-4e43-b56d-f535759b9ea6",
+      "name": "Select report month",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [240, 0],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "56f2298e-1dc0-449e-af45-80929160cd86", "name": "month", "value": "", "type": "string"}
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4a9bc02e-18a6-4a61-9df6-71477002a9ac",
+      "name": "Request monthly PDF delivery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 0],
+      "retryOnFail": false,
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8766/summary/manual-monthly-discord",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ month: $json.month, request_id: String($execution.id) }) }}",
+        "options": {"timeout": 30000}
+      }
+    }
+  ],
+  "connections": {
+    "Generate & Send PDF Now": {"main": [[{"node": "Select report month", "type": "main", "index": 0}]]},
+    "Select report month": {"main": [[{"node": "Request monthly PDF delivery", "type": "main", "index": 0}]]}
+  },
+  "settings": {
+    "timezone": "Asia/Bangkok",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "active": false
+}

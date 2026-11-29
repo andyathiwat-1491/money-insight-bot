@@ -1,0 +1,94 @@
+{
+  "name": "Money Insight Monthly Email",
+  "nodes": [
+    {
+      "id": "62a45da0-43dc-481c-a3bc-31fa81652b8c",
+      "name": "Preview manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 220],
+      "parameters": {}
+    },
+    {
+      "id": "1237dba3-c15d-46d9-aa40-e152bc40bdd7",
+      "name": "Preview monthly report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 220],
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8765/summary/monthly",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {"timeout": 5000}
+      }
+    },
+    {
+      "id": "ff236334-6dcf-4586-9ab4-0c20cdb39f61",
+      "name": "First day at 09:00 Bangkok",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "disabled": true,
+      "parameters": {
+        "rule": {"interval": [{"field": "cronExpression", "expression": "0 9 1 * *"}]}
+      }
+    },
+    {
+      "id": "52ebc98b-d8f4-40b1-a8e9-b4bf0e524c5e",
+      "name": "Claim monthly email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0],
+      "retryOnFail": false,
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8765/summary/monthly-email-delivery",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {"timeout": 5000}
+      }
+    },
+    {
+      "id": "409d2f2d-5310-461f-aa2a-e942b465786d",
+      "name": "Continue only on a new monthly claim",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 0],
+      "parameters": {
+        "jsCode": "const item = $input.first();\nreturn item.json.claimed === true ? [item] : [];"
+      }
+    },
+    {
+      "id": "0193238d-ae54-484e-a73f-d0e2cf1a537e",
+      "name": "Send monthly email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [780, 0],
+      "disabled": true,
+      "retryOnFail": false,
+      "parameters": {
+        "fromEmail": "",
+        "toEmail": "",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {"appendAttribution": false}
+      }
+    }
+  ],
+  "connections": {
+    "Preview manually": {"main": [[{"node": "Preview monthly report", "type": "main", "index": 0}]]},
+    "First day at 09:00 Bangkok": {"main": [[{"node": "Claim monthly email", "type": "main", "index": 0}]]},
+    "Claim monthly email": {"main": [[{"node": "Continue only on a new monthly claim", "type": "main", "index": 0}]]},
+    "Continue only on a new monthly claim": {"main": [[{"node": "Send monthly email", "type": "main", "index": 0}]]}
+  },
+  "settings": {
+    "timezone": "Asia/Bangkok",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "active": false
+}
