@@ -15,6 +15,8 @@ Production is scoped to one allowlisted Discord owner, application and guild. Re
 
 On 29 November 2026, an isolated PostgreSQL 17.12 rehearsal passed schema 01 through migration 04, RLS and privilege checks, replay and refund assertions, and a synthetic dump and restore. Production backup and restore verification, Atlas queue and credential provisioning, and live end-to-end testing remain pending. See the [Production readiness runbook](docs/production_readiness.md) for the command, evidence and deployment gates.
 
+The Atlas queue has a checked-in strict validator and a separate operator command for read-only verification. An isolated MongoDB 8.0.30 test passed with verified TLS and a collection-scoped runtime role. Runtime recovery skips expired raw events and preserves a newer retry time set by another worker. [Atlas queue setup and verification](docs/production_readiness.md#atlas-queue-and-runtime-user)
+
 ## Local setup and tests
 
 Use Python 3.13 in a virtual environment. Install `requirements.txt` and copy `.env.example` to a private local `.env`. Start in preview, then configure the chosen mode. Never commit local settings, certificates, receipt images, transaction databases or generated reports.

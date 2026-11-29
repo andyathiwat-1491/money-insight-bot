@@ -5,7 +5,6 @@ import re
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
 from urllib.request import build_opener
 from uuid import UUID
 
@@ -16,6 +15,7 @@ from pymongo.errors import DuplicateKeyError
 
 from services.expense import parse_expense_amount, validate_expense_description
 from services.mvp import Expense, StoreError
+from services.production_queue import DATABASE, COLLECTION, atlas_client, validate_atlas_uri, verify_indexes
 from services.supabase_read import NoRedirect, SupabaseReader
 
 PROJECT_REF = "txghbdxapecqmddlwkhn"
@@ -23,8 +23,6 @@ API_URL = f"https://{PROJECT_REF}.supabase.co"
 POOLER_HOST = "aws-1-ap-northeast-1.pooler.supabase.com"
 LOGIN = "spending_discord_bot_prod"
 WRITER = "spending_discord_expense_writer"
-DATABASE = "spending_behavior"
-COLLECTION = "production_discord_events"
 PROMOTE = "spending_private.promote_production_discord_expense"
 SIGNATURE = f"{PROMOTE}(text,text,text,timestamptz,numeric,uuid,uuid,text)"
 
@@ -88,21 +86,9 @@ class ProductionStore:
         if self.password == settings.get("SUPABASE_TEST_WRITER_PASSWORD"):
             raise StoreError("Use a separate Production database credential.")
         self.uri = setting(settings, "MONGODB_PROD_URI")
-        try:
-            uri = urlsplit(self.uri)
-            options = {key.lower(): value.lower() for key, value in parse_qsl(uri.query)}
-            atlas_host = setting(settings, "MONGODB_PROD_HOST")
-            if not (uri.scheme == "mongodb+srv" and uri.hostname == atlas_host
-                    and re.fullmatch(r"[a-z0-9.-]+[.]mongodb[.]net", atlas_host)
-                    and uri.username and uri.password and uri.port is None
-                    and uri.path in ("", "/", f"/{DATABASE}")
-                    and set(options) <= {"retrywrites", "w", "appname", "authsource", "authmechanism"}
-                    and options.get("w", "majority") == "majority"
-                    and options.get("authmechanism", "default") in ("default", "scram-sha-256", "scram-sha-1")
-                    and self.uri != settings.get("MONGODB_TEST_URI")):
-                raise ValueError
-        except ValueError:
-            raise StoreError("Invalid Production Atlas connection settings.") from None
+        validate_atlas_uri(self.uri, setting(settings, "MONGODB_PROD_HOST"))
+        if self.uri == settings.get("MONGODB_TEST_URI"):
+            raise StoreError("Use a separate Production Atlas credential.")
         try:
             self.owner = str(UUID(setting(settings, "SUPABASE_PROD_OWNER_UUID")))
             categories = json.loads(setting(settings, "SUPABASE_PROD_CATEGORY_IDS"))
@@ -127,11 +113,7 @@ class ProductionStore:
         )
 
     def mongo(self) -> MongoClient:
-        return MongoClient(
-            self.uri, tls=True, tlsAllowInvalidCertificates=False,
-            tlsAllowInvalidHostnames=False, timeoutMS=6000, serverSelectionTimeoutMS=5000,
-            tz_aware=True, w="majority",
-        )
+        return atlas_client(self.uri)
 
     def check_writer(self, connection) -> None:
         if not 170000 <= connection.info.server_version < 180000:
@@ -200,18 +182,7 @@ class ProductionStore:
                 raise StoreError("Production replay function security checks failed.")
         with self.mongo() as client:
             client.admin.command("ping")
-            indexes = list(client[DATABASE][COLLECTION].list_indexes())
-            if not any(index.get("name") == "_id_" and list(index["key"].items()) == [("_id", 1)]
-                       for index in indexes):
-                raise StoreError("Production Atlas event identity index is missing.")
-            if not any(list(index["key"].items()) == [("owner", 1), ("status", 1), ("retry_after", 1), ("_id", 1)]
-                       and not index.get("sparse") and "partialFilterExpression" not in index
-                       for index in indexes):
-                raise StoreError("Production Atlas pending-event index is missing.")
-            if not any(list(index["key"].items()) == [("expires_at", 1)]
-                       and index.get("expireAfterSeconds") == 0
-                       and "partialFilterExpression" not in index for index in indexes):
-                raise StoreError("Production Atlas retention index is missing.")
+            verify_indexes(client[DATABASE][COLLECTION])
 
     def list_expenses(self, actor: int) -> list[Transaction]:
         raise StoreError("View Production spending in the authenticated dashboard.")
@@ -288,9 +259,10 @@ class ProductionStore:
         completed = failed = 0
         with self.mongo() as client:
             collection = client[DATABASE][COLLECTION]
+            cutoff = datetime.now(timezone.utc)
             pending = collection.find({
                 "owner": self.owner, "status": "pending",
-                "retry_after": {"$lte": datetime.now(timezone.utc)},
+                "retry_after": {"$lte": cutoff}, "expires_at": {"$gt": cutoff},
             }).sort([("retry_after", 1), ("_id", 1)]).limit(limit)
             for event in pending:
                 try:
@@ -298,6 +270,9 @@ class ProductionStore:
                     completed += 1
                 except Exception:
                     failed += 1
-                    collection.update_one({"_id": event["_id"], "owner": self.owner, "status": "pending"},
-                                          {"$set": {"retry_after": datetime.now(timezone.utc) + timedelta(minutes=5)}})
+                    collection.update_one(
+                        {"_id": event["_id"], "owner": self.owner, "status": "pending",
+                         "retry_after": {"$lte": cutoff}},
+                        {"$set": {"retry_after": datetime.now(timezone.utc) + timedelta(minutes=5)}},
+                    )
         return completed, failed

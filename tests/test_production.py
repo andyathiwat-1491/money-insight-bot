@@ -127,6 +127,21 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(collection.insert_one.call_count, 1)
         self.assertEqual(collection.update_one.call_args.args[1]["$set"]["transaction_id"], "synthetic-row")
 
+    def test_recovery_skips_expired_events_and_preserves_newer_backoff(self):
+        store = open_store({**self.settings, "SPENDING_PROD_WRITES_ENABLED": "verified"})
+        client = MagicMock()
+        client.__enter__.return_value = client
+        collection = client[DATABASE][COLLECTION]
+        collection.find.return_value.sort.return_value.limit.return_value = [store.event(self.expense)]
+        with patch.object(store, "mongo", return_value=client), patch.object(store, "promote", side_effect=OSError):
+            self.assertEqual(store.recover(), (0, 1))
+        query, = collection.find.call_args.args
+        cutoff = query["retry_after"]["$lte"]
+        self.assertEqual(query["expires_at"], {"$gt": cutoff})
+        match, update = collection.update_one.call_args.args
+        self.assertEqual(match["retry_after"], {"$lte": cutoff})
+        self.assertGreater(update["$set"]["retry_after"], cutoff)
+
 
 if __name__ == "__main__":
     unittest.main()

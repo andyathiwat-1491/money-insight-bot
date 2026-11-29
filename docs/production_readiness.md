@@ -20,6 +20,7 @@ The runner initializes a fresh loopback-only cluster with a random SCRAM passwor
 | Isolated SQL assertions | RLS, refund integrity, duplicate replay, conflicting payload rejection, incorrect owner binding rejection, and replay after row deletion passed. |
 | Isolated privilege audit | Restricted writer role switch passed. Neither the login nor writer had direct table or ledger access. The writer could execute the wrapper. API roles could not execute either promotion function or assume the writer or definer roles. |
 | Synthetic recovery | A custom-format dump restored into a separate database in the disposable cluster. The fixture count, replay assertions and privilege audit passed after restore. |
+| Isolated MongoDB 8.0.30 | With verified loopback TLS and SCRAM, the setup created and verified the queue. The restricted role listed indexes, inserted a synthetic event and acknowledged its commit. The server rejected malformed documents, duplicate keys, deletes, reads from another collection and index creation by the runtime role. Without the explicit collection-level `listIndexes` action, the runtime index check failed as expected. |
 | Cloud rollout | Production-specific connection and provisioning settings were unavailable for this run. The Production backup and restore, remote runtime privileges, Atlas queue, and Discord-to-Streamlit flow remain unverified. |
 
 ## Supabase migration and recovery gates
@@ -32,14 +33,26 @@ The runner initializes a fresh loopback-only cluster with a random SCRAM passwor
 
 ## Atlas queue and runtime user
 
-In the approved existing Atlas cluster, create `spending_behavior.production_discord_events` with the setup operator account. Inspect existing indexes before creating anything. Preserve `_id_` and create these indexes if an equivalent index is absent:
+Use a separate operator session with `MONGODB_PROD_HOST` set to the approved existing cluster and `MONGODB_PROD_OPERATOR_URI` injected by the private secret store. Keep this URI out of the bot and dashboard environment. The operator needs access to read the collection's metadata and indexes. Only the operator creating a fresh queue needs collection and index creation privileges.
+
+```powershell
+python -m database.mongodb.verify_production_queue
+```
+
+The default command reads only metadata. Use `--create` only for an absent queue on the approved existing tier, with writes disabled and backup readiness verified. It creates `spending_behavior.production_discord_events` with strict, error-mode validation. The validator requires BSON dates for retry and expiry, restricts the raw payload shape, and requires a structured transaction UUID only for committed events. It keeps `_id_` and creates:
 
 | Key order | Options |
 |---|---|
 | `owner: 1, status: 1, retry_after: 1, _id: 1` | Ordinary compound index |
 | `expires_at: 1` | TTL index with `expireAfterSeconds: 0` |
 
-If an existing index conflicts, review its role and retention impact before changing it. Create a dedicated Atlas database user scoped to the approved cluster and grant a custom role with `find`, `insert`, and `update` on this collection alone. `find` permits listing this collection's indexes. Verify no inherited or built-in role broadens access, and restrict the Atlas IP access list to the approved runtime. Store the SRV URI in the runtime secret store. Use a separate operator account for collection and index changes. [Atlas custom roles](https://www.mongodb.com/docs/atlas/security-add-mongodb-roles/) · [MongoDB privilege actions](https://www.mongodb.com/docs/manual/reference/privilege-actions/)
+An existing collection with missing or mismatched metadata stops verification for review. A failed creation can leave a partially prepared collection. Verify its state before resuming and assess the effect of enabling TTL on existing documents. Create a dedicated Atlas database user scoped to the approved cluster and grant a custom role with `find`, `insert`, `update`, and `listIndexes` on this collection alone. The runtime needs the explicit `listIndexes` action for preflight. Verify no inherited or built-in role broadens access, and restrict the Atlas IP access list to the approved runtime. Store the SRV URI in the runtime secret store. Record both the operator validator check and the runtime preflight before enabling writes. [Atlas custom role actions](https://www.mongodb.com/docs/api/doc/atlas-admin-api-v2/operation/operation-creategroupcustomdbrolerole) · [MongoDB schema validation](https://www.mongodb.com/docs/manual/core/schema-validation/)
+
+Recovery takes a bounded batch of pending events with retry times at or before the worker cutoff and expiry times after it. An unsuccessful attempt backs off for five minutes while the event is still pending and has no newer retry time. The SQL replay ledger remains authoritative if the SQL commit succeeded before Atlas acknowledgment.
+
+## Owner binding and dashboard verification
+
+Use the approved production operator session to review the link from the synthetic Discord actor to the Supabase Auth UUID and verify all configured categories belong to that owner. A previously linked actor, existing owner mismatch or category mismatch requires review before changing anything. Keep the mapping values in private configuration and do not use the TEST link script against Production. The runtime PostgreSQL login reaches the binding only through the reviewed wrapper. Verify the application's own Auth session through Streamlit with the publishable key, then verify that a separately signed-in synthetic user cannot see the expense.
 
 ## Synthetic end-to-end acceptance
 
