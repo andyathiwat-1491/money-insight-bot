@@ -13,6 +13,8 @@ Money Insight Bot is a DADS5001 project for recording THB expenses from Discord 
 
 Production is scoped to one allowlisted Discord owner, application and guild. Receipt OCR, Discord summaries and scheduled reporting are outside this cloud path. The dashboard is loopback-only. Cloud connectivity has been verified separately by authenticated Atlas ping and a manual Supabase SQL query. The Production runtime login, schema deployment and live cloud write flow still require verification. Keep writes disabled until those checks pass.
 
+On 29 November 2026, an isolated PostgreSQL 17.12 rehearsal passed schema 01 through migration 04, RLS and privilege checks, replay and refund assertions, and a synthetic dump and restore. Production backup and restore verification, Atlas queue and credential provisioning, and live end-to-end testing remain pending. See the [Production readiness runbook](docs/production_readiness.md) for the command, evidence and deployment gates.
+
 ## Local setup and tests
 
 Use Python 3.13 in a virtual environment. Install `requirements.txt` and copy `.env.example` to a private local `.env`. Start in preview, then configure the chosen mode. Never commit local settings, certificates, receipt images, transaction databases or generated reports.

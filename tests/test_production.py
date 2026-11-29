@@ -39,6 +39,14 @@ class ProductionTests(unittest.TestCase):
             mongo.assert_not_called()
             postgres.assert_not_called()
 
+    def test_writer_rejects_unverified_postgres_major_before_running_sql(self):
+        store = open_store(self.settings)
+        connection = MagicMock()
+        connection.info.server_version = 160003
+        with self.assertRaisesRegex(StoreError, "PostgreSQL 17"):
+            store.check_writer(connection)
+        connection.execute.assert_not_called()
+
     def test_wrong_targets_and_tls_overrides_are_rejected(self):
         for key, value in (
             ("SUPABASE_PROD_DB_HOST", "other.pooler.supabase.com"),
@@ -94,6 +102,30 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(reader.list_expenses(0), [])
         self.assertEqual(calls[0], ("/auth/v1/user", "synthetic-session"))
         self.assertTrue(all(self.settings["SUPABASE_PROD_OWNER_UUID"] in path for path, _ in calls[1:]))
+
+    def test_recovery_replays_same_sql_event_after_atlas_acknowledgment_fails(self):
+        store = open_store({**self.settings, "SPENDING_PROD_WRITES_ENABLED": "verified"})
+        client = MagicMock()
+        client.__enter__.return_value = client
+        collection = client[DATABASE][COLLECTION]
+        collection.update_one.side_effect = [OSError, None]
+        collection.find.return_value.sort.return_value.limit.return_value = [store.event(self.expense)]
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        connection.execute.return_value.fetchone.return_value = ("synthetic-row",)
+
+        with patch.object(store, "mongo", return_value=client), patch.object(
+            store, "postgres", return_value=connection
+        ), patch.object(store, "check_writer"):
+            with self.assertRaisesRegex(StoreError, "could not be confirmed"):
+                store.save(self.expense)
+            connection.__exit__.assert_called_once_with(None, None, None)
+            self.assertEqual(store.recover(), (1, 0))
+
+        first_promotion, replay = connection.execute.call_args_list
+        self.assertEqual(first_promotion, replay)
+        self.assertEqual(collection.insert_one.call_count, 1)
+        self.assertEqual(collection.update_one.call_args.args[1]["$set"]["transaction_id"], "synthetic-row")
 
 
 if __name__ == "__main__":

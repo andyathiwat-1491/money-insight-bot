@@ -134,6 +134,8 @@ class ProductionStore:
         )
 
     def check_writer(self, connection) -> None:
+        if not 170000 <= connection.info.server_version < 180000:
+            raise StoreError("Production requires a verified PostgreSQL 17 server.")
         for expected_role, expected_execute in ((LOGIN, False), (WRITER, True)):
             if expected_execute:
                 connection.execute("SET LOCAL ROLE spending_discord_expense_writer")
@@ -141,14 +143,16 @@ class ProductionStore:
                 SELECT current_user, session_user,
                        has_function_privilege(current_user, to_regprocedure(%s), 'EXECUTE'),
                        has_function_privilege(current_user, to_regprocedure(%s), 'EXECUTE'),
-                       rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication,
+                       rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication
+                           OR rolinherit OR rolcanlogin <> (current_user = session_user),
                        pg_has_role(current_user, 'spending_discord_expense_owner', 'MEMBER'),
                        EXISTS (
-                         SELECT FROM unnest(ARRAY['users','categories','transactions',
-                             'daily_summaries','spending_insights','report_rebuild_state']) t(name)
-                         WHERE has_any_column_privilege(current_user, 'public.' || name,
+                         SELECT FROM unnest(ARRAY['public.users','public.categories',
+                             'public.transactions','public.daily_summaries','public.spending_insights',
+                             'public.report_rebuild_state','spending_private.production_discord_replay']) t(name)
+                         WHERE has_any_column_privilege(current_user, to_regclass(name),
                                  'SELECT,INSERT,UPDATE,REFERENCES')
-                            OR has_table_privilege(current_user, 'public.' || name,
+                            OR has_table_privilege(current_user, to_regclass(name),
                                  'DELETE,TRUNCATE,TRIGGER,MAINTAIN')
                        )
                 FROM pg_roles WHERE rolname = current_user
@@ -164,6 +168,12 @@ class ProductionStore:
             secure, = connection.execute("""
                 SELECT p.prosecdef AND pg_get_userbyid(p.proowner) = 'spending_discord_expense_owner'
                    AND 'search_path=pg_catalog, pg_temp' = ANY(p.proconfig)
+                   AND (
+                       SELECT count(*) = 6 FROM pg_class c
+                       WHERE c.relnamespace = 'public'::regnamespace AND c.relrowsecurity
+                          AND c.relname IN ('users','categories','transactions',
+                              'daily_summaries','spending_insights','report_rebuild_state')
+                   )
                    AND NOT EXISTS (
                        SELECT FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS acl
                        WHERE acl.privilege_type = 'EXECUTE'
@@ -191,6 +201,9 @@ class ProductionStore:
         with self.mongo() as client:
             client.admin.command("ping")
             indexes = list(client[DATABASE][COLLECTION].list_indexes())
+            if not any(index.get("name") == "_id_" and list(index["key"].items()) == [("_id", 1)]
+                       for index in indexes):
+                raise StoreError("Production Atlas event identity index is missing.")
             if not any(list(index["key"].items()) == [("owner", 1), ("status", 1), ("retry_after", 1), ("_id", 1)]
                        and not index.get("sparse") and "partialFilterExpression" not in index
                        for index in indexes):
