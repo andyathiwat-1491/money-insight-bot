@@ -3,18 +3,22 @@
 import sqlite3
 from calendar import month_name
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
+from html import escape
 
-import altair as alt
+import plotly.graph_objects as go
 import streamlit as st
 
+from dashboard.charts import category_chart, daily_trend_chart, monthly_chart
+from dashboard.theme import BRAND, KPI_COLORS, STYLES
 from services.demo import LOOPBACK, RESET_PHRASE, IsolatedDemoStore, configured_sqlite_store, reset_demo
 from services.mvp import DemoStore, StoreError, config, owner_id
 from services.spending import (
-    BANGKOK, EXPENSE_CATEGORIES, ZERO, SpendingSummary, Transaction, dashboard_category, month_bounds, summarize_spending,
+    BANGKOK, EXPENSE_CATEGORIES, ZERO, SpendingSummary, Transaction, dashboard_category, month_bounds,
+    recorded_month_totals, summarize_spending,
 )
 
-TEAL = "#147D6F"
 TABLE_LIMIT = 15
 
 
@@ -61,111 +65,6 @@ def show_demo_controls(store: DemoStore, settings: dict[str, str], bind_address:
         confirm_demo_reset(*target)
 
 
-def daily_trend_chart(summary: SpendingSummary) -> alt.Chart:
-    days = sorted(summary.by_day)
-    daily_data = alt.Data(values=[
-        {
-            "day": f"{day.isoformat()}T00:00:00Z",
-            "label": day.strftime("%d %b"),
-            "full_date": day.strftime("%d %b %Y"),
-            "amount": float(summary.by_day[day]),
-        }
-        for day in days
-    ])
-    chart = alt.Chart(daily_data).encode(
-        y=alt.Y("amount:Q", title="Spending (THB)", axis=alt.Axis(format=",.0f")),
-        tooltip=[
-            alt.Tooltip("full_date:N", title="Bangkok date"),
-            alt.Tooltip("amount:Q", title="THB", format=",.2f"),
-        ],
-    ).properties(height=250)
-
-    if len(days) <= 2:
-        return chart.mark_bar(color=TEAL, size=44, cornerRadiusEnd=4).encode(
-            x=alt.X("label:O", sort=[day.strftime("%d %b") for day in days], title=None,
-                    axis=alt.Axis(labelAngle=0)),
-        )
-
-    # The timestamps position Bangkok date buckets on a UTC scale without a browser time zone shift.
-    tick_days = days if len(days) <= 7 else days[::5]
-    last_gap = (days[-1] - tick_days[-1]).days
-    if last_gap >= 3:
-        tick_days.append(days[-1])
-    elif last_gap:
-        tick_days[-1] = days[-1]
-    tick_values = [alt.DateTime(year=day.year, month=day.month, date=day.day, utc=True) for day in tick_days]
-    return chart.mark_line(color=TEAL, strokeWidth=3, point=True).encode(
-        x=alt.X("day:T", title=None, scale=alt.Scale(type="utc", nice=False),
-                axis=alt.Axis(values=tick_values, labelExpr="utcFormat(datum.value, '%d %b')",
-                              labelAngle=-35, labelOverlap=False)),
-    ).interactive(bind_y=False)
-
-
-def show_charts(summary: SpendingSummary, categories: list[str]) -> None:
-    category_panel, trend_panel = st.columns([1, 1.45])
-    with category_panel:
-        st.subheader("Spending by category")
-        if categories:
-            category_totals = [
-                {"category": category, "amount": float(summary.by_category.get(category, ZERO))}
-                for category in categories
-            ]
-            category_data = alt.Data(values=category_totals)
-            hover = alt.selection_point(fields=["category"], on="pointerover", clear="pointerout", empty=False)
-            category_chart = (
-                alt.Chart(category_data)
-                .mark_bar(cornerRadiusEnd=5)
-                .encode(
-                    x=alt.X("amount:Q", title="Spending (THB)", axis=alt.Axis(format=",.0f")),
-                    y=alt.Y("category:N", sort="-x", title=None),
-                    color=alt.condition(hover, alt.value("#0E5048"), alt.value(TEAL)),
-                    tooltip=[
-                        alt.Tooltip("category:N", title="Category"),
-                        alt.Tooltip("amount:Q", title="THB", format=",.2f"),
-                    ],
-                )
-                .add_params(hover)
-                .properties(height=250)
-            )
-            st.altair_chart(category_chart, width="stretch")
-            st.dataframe(
-                [{"Category": row["category"], "Spending (THB)": row["amount"]} for row in category_totals],
-                hide_index=True,
-                width="stretch",
-                column_config={"Spending (THB)": st.column_config.NumberColumn(format="฿%.2f")},
-            )
-        else:
-            st.info("No categories match these filters.")
-
-    with trend_panel:
-        st.subheader("Daily spending trend")
-        st.altair_chart(daily_trend_chart(summary), width="stretch")
-
-
-def show_transactions(summary: SpendingSummary) -> None:
-    st.subheader("Recent transactions")
-    if not summary.transactions:
-        st.info("No transactions match these filters.")
-        return
-
-    visible_transactions = summary.transactions[:TABLE_LIMIT]
-    st.caption(f"Showing {len(visible_transactions)} of {len(summary.transactions)} filtered transactions, newest first.")
-    st.dataframe(
-        [
-            {
-                "Bangkok date and time": transaction.occurred_at.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M"),
-                "Category": transaction.category,
-                "Description": transaction.description,
-                "Amount (THB)": float(transaction.amount),
-            }
-            for transaction in visible_transactions
-        ],
-        hide_index=True,
-        width="stretch",
-        column_config={"Amount (THB)": st.column_config.NumberColumn(format="฿%.2f")},
-    )
-
-
 def production_transactions(settings: dict[str, str]) -> list[Transaction] | None:
     from services.production import ProductionReader
 
@@ -175,6 +74,7 @@ def production_transactions(settings: dict[str, str]) -> list[Transaction] | Non
             del st.session_state["production_access_token"]
             st.rerun()
     else:
+        st.title("Money Insight")
         with st.form("production-sign-in", clear_on_submit=True):
             email = st.text_input("Email")
             password = st.text_input("Password", type="password")
@@ -188,22 +88,167 @@ def production_transactions(settings: dict[str, str]) -> list[Transaction] | Non
             return None
     reader.session_token = st.session_state["production_access_token"]
     try:
-        return reader.list_expenses(0)
+        with st.spinner("Loading expenses…"):
+            return reader.list_expenses(0)
     except Exception:
         del st.session_state["production_access_token"]
         st.error("Production data could not be read. Sign in again.")
         return None
 
 
+PAGES = {
+    "Overview": "◈", "Spending Trends": "↗", "Category Analysis": "◉",
+    "Transaction History": "≡", "Spending Insights": "✦", "Monthly Comparison": "▥",
+}
+
+
+def money(amount: Decimal) -> str:
+    return f"THB {amount:,.2f}"
+
+
+def show_header(page: str, subtitle: str, period: str, mode: str) -> None:
+    st.html(f"""
+        <header class="mi-hero">
+          <div><p>{escape(mode)} · Bangkok time</p><h1>{escape(page)}</h1>
+          <p>{escape(subtitle)}</p></div>
+          <div class="mi-period"><small>Reporting period</small><strong>{escape(period)}</strong></div>
+        </header>
+    """)
+
+
+def show_kpis(summary: SpendingSummary) -> None:
+    category = summary.highest_category
+    has_data = bool(summary.transactions)
+    cards = (
+        ("฿", "Total spending", money(summary.total) if has_data else "—", "Selected period"),
+        ("≡", "Transactions", str(len(summary.transactions)), "Matching expenses"),
+        ("↗", "Average daily spending", money(summary.daily_average) if has_data else "—", "Includes days with no spending"),
+        ("◉", "Top spending category", category or "—", money(summary.by_category[category]) if category else "No matching expenses"),
+    )
+    markup = []
+    for (icon, label, value, caption), (accent, tint) in zip(cards, KPI_COLORS, strict=True):
+        markup.append(f"""
+            <div class="mi-kpi" style="--mi-accent:{accent};--mi-tint:{tint}">
+              <span class="mi-kpi-icon" aria-hidden="true">{icon}</span>
+              <span class="mi-kpi-label">{escape(label)}</span>
+              <strong class="mi-kpi-value">{escape(value)}</strong><small>{escape(caption)}</small>
+            </div>
+        """)
+    st.html(f'<div class="mi-kpis" aria-label="Spending summary">{"".join(markup)}</div>')
+
+
+def show_chart(figure: go.Figure, label: str) -> None:
+    st.plotly_chart(figure, width="stretch", theme=None,
+                    config={"displayModeBar": False, "scrollZoom": False}, key=label)
+
+
+def show_daily(summary: SpendingSummary) -> None:
+    with st.container(key="panel_daily"):
+        st.subheader("Daily spending")
+        st.caption("Recorded THB expenses by Bangkok date")
+        if summary.transactions:
+            show_chart(daily_trend_chart(summary), "daily_trend")
+        else:
+            st.info("No recorded expenses match this date range and category filter.", icon=":material/insights:")
+
+
+def show_categories(summary: SpendingSummary, *, donut: bool) -> None:
+    name = "category_mix" if donut else "category_ranking"
+    with st.container(key=f"panel_{name}"):
+        st.subheader("Spending mix" if donut else "Category ranking")
+        st.caption("Share of recorded spending" if donut else "Recorded spending by category")
+        if not summary.by_category:
+            st.info("No category totals are available for this selection.")
+        elif donut and (summary.total <= ZERO or min(summary.by_category.values()) < ZERO):
+            st.info("Spending shares require positive totals with no negative category amounts.")
+        else:
+            show_chart(category_chart(summary.by_category, donut=donut), name)
+
+
+def show_transactions(summary: SpendingSummary, *, searchable: bool) -> None:
+    with st.container(key="panel_transactions"):
+        st.subheader("Transactions" if searchable else "Recent transactions")
+        if not summary.transactions:
+            st.info("No transactions match these filters. Try a different reporting period or category.")
+            return
+
+        rows = summary.transactions
+        if searchable:
+            query = st.text_input("Search transactions", placeholder="Description, category, date, or amount").strip().casefold()
+            if query:
+                rows = [
+                    row for row in rows if any(query in value.casefold() for value in (
+                        row.category, row.description, row.occurred_at.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M"),
+                        f"{row.amount:.2f}", money(row.amount),
+                    ))
+                ]
+        if not rows:
+            st.info("No transactions match your search.")
+            return
+        page_count = (len(rows) + TABLE_LIMIT - 1) // TABLE_LIMIT
+        page = st.selectbox("Page", range(1, page_count + 1)) if searchable and page_count > 1 else 1
+        offset = (page - 1) * TABLE_LIMIT
+        visible = rows[offset:offset + TABLE_LIMIT]
+        st.caption(f"Showing {offset + 1}–{offset + len(visible)} of {len(rows)} transactions · newest first")
+        st.dataframe(
+            [{"Bangkok date and time": row.occurred_at.astimezone(BANGKOK).strftime("%Y-%m-%d %H:%M"),
+              "Category": row.category, "Description": row.description, "Amount": float(row.amount)}
+             for row in visible],
+            hide_index=True, width="stretch",
+            column_config={"Amount": st.column_config.NumberColumn("Amount (THB)", format="THB %.2f")},
+        )
+
+
+def show_insights(summary: SpendingSummary) -> None:
+    with st.container(key="panel_insights"):
+        st.subheader("What drove spending")
+        if not summary.transactions:
+            st.info("Record an expense in this period to see spending insights.")
+            return
+        if category := summary.highest_category:
+            category_total = summary.by_category[category]
+            share = (
+                f" ({category_total / summary.total:.0%} of total)"
+                if summary.total > ZERO and min(summary.by_category.values()) >= ZERO else ""
+            )
+            st.markdown(f"**Leading category** · {category} accounted for {money(category_total)}{share}.")
+        active_days = {row.occurred_at.astimezone(BANGKOK).date() for row in summary.transactions}
+        peak = max(sorted(active_days), key=summary.by_day.__getitem__)
+        st.markdown(f"**Highest spending day** · {peak:%d %b %Y} recorded {money(summary.by_day[peak])}.")
+        st.markdown(f"**Spending frequency** · Expenses were recorded on {len(active_days)} of {len(summary.by_day)} selected days.")
+
+
+def show_monthly(totals: dict[date, Decimal], year: int, month: int, *, compare: bool) -> None:
+    with st.container(key="panel_monthly"):
+        st.subheader("Monthly comparison" if compare else "Monthly spending")
+        st.caption(f"{year} · selected categories across whole calendar months · "
+                   "months without records are omitted")
+        if not totals or (compare and len(totals) < 2):
+            st.info("At least two months with matching expenses are needed to compare spending."
+                    if compare else "There are no recorded months for these categories in this year.")
+            return
+        show_chart(monthly_chart(totals, month), "monthly_trend")
+        if compare:
+            st.dataframe(
+                [{"Month": period.strftime("%B %Y"), "Spending": float(value)} for period, value in totals.items()],
+                hide_index=True, width="stretch",
+                column_config={"Spending": st.column_config.NumberColumn("Spending (THB)", format="THB %.2f")},
+            )
+        st.caption("Totals reflect available records. The current month can be incomplete.")
+
+
 def main() -> None:
-    st.set_page_config(page_title="Money Insight | Monthly spending dashboard", layout="wide")
-    st.title("Monthly Spending Dashboard")
+    st.set_page_config(page_title="Money Insight · Spending analytics", page_icon=":material/payments:",
+                       layout="wide", initial_sidebar_state="auto")
+    st.html(STYLES)
     today = datetime.now(BANGKOK).date()
     try:
         settings = config()
         mode = settings.get("SPENDING_MODE")
         if mode not in ("demo", "production"):
-            st.info("Set SPENDING_MODE to demo to view expenses from SQLite.")
+            st.title("Money Insight")
+            st.info("The dashboard displays stored expenses in Demo and Production. "
+                    "Preview and TEST continue to run through the bot and CLI.")
             return
         bind_address = st.get_option("server.address")
         if bind_address not in LOOPBACK:
@@ -214,8 +259,9 @@ def main() -> None:
             if rows is None:
                 return
         else:
-            store = configured_sqlite_store(settings, read_only=True)
-            rows = store.list_expenses(owner_id(settings))
+            with st.spinner("Loading expenses…"):
+                store = configured_sqlite_store(settings, read_only=True)
+                rows = store.list_expenses(owner_id(settings))
         transactions = [replace(row, category=dashboard_category(row.category)) for row in rows]
     except StoreError as error:
         st.error(str(error))
@@ -224,58 +270,70 @@ def main() -> None:
         st.error("Couldn't load stored expenses. Check the local data store configuration.")
         return
 
-    if mode == "demo":
-        show_demo_controls(store, settings, bind_address)
-
-    recorded_years = {row.occurred_at.astimezone(BANGKOK).year for row in transactions}
-    years = sorted(recorded_years | {today.year}, reverse=True)
-    year_column, month_column = st.columns(2)
-    with year_column:
+    years = sorted({row.occurred_at.astimezone(BANGKOK).year for row in transactions} | {today.year}, reverse=True)
+    with st.sidebar:
+        st.html(BRAND)
+        page = st.radio("Dashboard", tuple(PAGES), format_func=lambda name: f"{PAGES[name]}   {name}")
+        st.divider()
+        st.subheader("Filters")
         year = st.selectbox("Year", years, index=years.index(today.year))
-    with month_column:
         month = st.selectbox("Month", range(1, 13), index=today.month - 1, format_func=month_name.__getitem__)
-    month_start, month_end = month_bounds(year, month)
-
-    date_column, category_column = st.columns([1, 1.45])
-    with date_column:
+        month_start, month_end = month_bounds(year, month)
         selected_dates = st.date_input(
-            "Date range (Bangkok)",
-            value=(month_start, month_end),
-            min_value=month_start,
-            max_value=month_end,
-            key=f"dates-{year}-{month}",
-            format="DD/MM/YYYY",
+            "Date range (Bangkok)", value=(month_start, month_end),
+            min_value=month_start, max_value=month_end, key=f"dates-{year}-{month}", format="DD/MM/YYYY",
         )
-    with category_column:
-        selected_categories = st.multiselect("Categories", EXPENSE_CATEGORIES, default=EXPENSE_CATEGORIES)
+        with st.expander("Categories"):
+            selected_categories = st.multiselect(
+                "Selected categories", EXPENSE_CATEGORIES, default=EXPENSE_CATEGORIES,
+            )
+        st.caption(f"{len(selected_categories)} of {len(EXPENSE_CATEGORIES)} categories selected")
+        if mode == "demo":
+            with st.expander("Demo controls"):
+                show_demo_controls(store, settings, bind_address)
 
     if len(selected_dates) != 2:
-        st.info("Select a start and end date to see spending for that period.")
+        st.info("Select both a start and end date.")
         return
 
     start, end = selected_dates
-    summary = summarize_spending(transactions, start, end, set(selected_categories))
-    total, count, average, highest = st.columns(4)
-    total.metric("Total expenses (THB)", f"฿{summary.total:,.2f}", border=True)
-    count.metric("Expense transactions", len(summary.transactions), border=True)
-    average.metric(
-        "Average daily spending (THB)",
-        f"฿{summary.daily_average:,.2f}",
-        help="Total divided by the number of Bangkok calendar days in the selected range, including days with no spending.",
-        border=True,
-    )
-    highest_category = summary.highest_category
-    highest.metric(
-        "Highest-spending category",
-        highest_category or "—",
-        help=f"฿{summary.by_category[highest_category]:,.2f}" if highest_category else None,
-        border=True,
-    )
-    st.space("small")
-    show_charts(summary, selected_categories)
-    show_transactions(summary)
+    categories = set(selected_categories)
+    summary = summarize_spending(transactions, start, end, categories)
+    period = f"{start:%d %b} – {end:%d %b %Y}" if page != "Monthly Comparison" else str(year)
+    subtitles = {
+        "Overview": "Your spending, categories, and recent transactions.",
+        "Spending Trends": "Follow changes in recorded spending across days and months.",
+        "Category Analysis": "See where spending is concentrated.",
+        "Transaction History": "Search the expenses in your selected period.",
+        "Spending Insights": "Patterns based on the expenses you recorded.",
+        "Monthly Comparison": "Compare available calendar-month totals.",
+    }
+    show_header(page, subtitles[page], period, mode.title())
+
+    if page == "Overview":
+        show_kpis(summary)
+        daily, mix = st.columns([1.65, 1], gap="medium")
+        with daily:
+            show_daily(summary)
+        with mix:
+            show_categories(summary, donut=True)
+        show_transactions(summary, searchable=False)
+    elif page == "Spending Trends":
+        show_daily(summary)
+        show_monthly(recorded_month_totals(transactions, year, categories), year, month, compare=False)
+    elif page == "Category Analysis":
+        mix, ranking = st.columns([1, 1.28], gap="medium")
+        with mix:
+            show_categories(summary, donut=True)
+        with ranking:
+            show_categories(summary, donut=False)
+    elif page == "Transaction History":
+        show_transactions(summary, searchable=True)
+    elif page == "Spending Insights":
+        show_insights(summary)
+    elif page == "Monthly Comparison":
+        show_monthly(recorded_month_totals(transactions, year, categories), year, month, compare=True)
 
 
 if __name__ == "__main__":
     main()
-

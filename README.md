@@ -28,6 +28,12 @@ python -m streamlit run dashboard/app.py
 
 The Discord bot and dashboard are separate processes. Use the [demo instructions](docs/DEMO_MANUAL_TH.md) for SQLite and the [TEST deployment notes](docs/supabase_test_deployment.md) for isolated TEST setup.
 
+## Dashboard
+
+Explore spending in six views with Bangkok date and category filters, interactive Plotly charts, and a searchable transaction history. The screenshot uses synthetic Demo data. [Dashboard guide](docs/DASHBOARD.md)
+
+![Money Insight overview with synthetic THB expenses](docs/images/dashboard-overview.png)
+
 ## Production deployment sequence
 
 1. Keep `SPENDING_PROD_WRITES_ENABLED=disabled`. Obtain the official Production API URL, Session Pooler hostname and CA from the approved Supabase project. The validator pins the reviewed project and pooler. Configure the absolute CA path. The PostgreSQL client enforces `verify-full`.

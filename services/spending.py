@@ -68,3 +68,15 @@ def summarize_spending(
     total = sum(by_day.values(), ZERO)
     matching.sort(key=lambda transaction: transaction.occurred_at, reverse=True)
     return SpendingSummary(matching, by_category, by_day, total, total / day_count)
+
+
+def recorded_month_totals(
+    transactions: Iterable[Transaction], year: int, categories: Set[str]
+) -> dict[date, Decimal]:
+    """Return Bangkok month totals only for months with matching THB transactions."""
+    summary = summarize_spending(transactions, date(year, 1, 1), date(year, 12, 31), categories)
+    months: dict[date, Decimal] = {}
+    for transaction in reversed(summary.transactions):
+        month = transaction.occurred_at.astimezone(BANGKOK).date().replace(day=1)
+        months[month] = months.get(month, ZERO) + transaction.amount
+    return months

@@ -228,15 +228,15 @@ class LiveDemoTests(unittest.TestCase):
             app.selectbox[0].set_value(2026)
             app.selectbox[1].set_value(11)
             app.run()
-            self.assertEqual(app.metric[0].value, "฿65.00")
+            self.assertTrue(any("THB 65.00" in item.proto.body for item in app.get("html")))
             app.button[0].click().run()
             self.assertTrue(app.button[1].disabled)
             app.text_input[0].set_value("RESET DEMO").run()
             self.assertFalse(app.button[1].disabled)
             app.button[1].click().run()
             self.assertFalse(app.exception)
-            self.assertEqual(app.metric[0].value, "฿0.00")
-            self.assertEqual(app.metric[1].value, "0")
+            self.assertFalse(app.get("plotly_chart"))
+            self.assertTrue(any("No recorded expenses" in message.value for message in app.info))
             self.assertIn("Demo data reset", app.success[0].value)
 
     def test_selected_month_pdf_is_read_only_and_demo_has_no_delivery_routes(self) -> None:
