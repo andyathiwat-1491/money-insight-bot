@@ -1,5 +1,11 @@
 # Production readiness
 
+## Latest Production status
+
+Migrations 03 and 04 are deployed. The restricted Atlas and PostgreSQL runtime credentials, MAIN/TEST bindings, and bidirectional Production Auth and RLS checks passed. An authorized one-expense TEST run passed across Discord, Atlas, ETL and Supabase, including a replay with the original key. MAIN totals were unchanged. The TEST dashboard data read passed. The bot and recovery process were stopped and the write gate is disabled. See the operations manual for current blockers and historical verification limits. [Production operations](production_operations.md)
+
+The sections below retain earlier rollout and backup chronology. Use the current status above for the release decision.
+
 Keep `SPENDING_PROD_WRITES_ENABLED=disabled` during preparation and deployment. The recovery command uses the same write gate. Confirm the intended project, free-tier capacity, and scope of the synthetic Discord guild and Auth users before changing cloud resources.
 
 ## Isolated PostgreSQL 17 verification

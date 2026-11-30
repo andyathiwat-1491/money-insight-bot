@@ -83,6 +83,25 @@ class ProductionTests(unittest.TestCase):
                     store.save(expense)
             mongo.assert_not_called()
 
+    def test_smoke_gate_accepts_one_event_and_limits_recovery_to_its_key(self):
+        store = open_store({**self.settings, "SPENDING_PROD_WRITES_ENABLED": "verified",
+                            "SPENDING_PROD_SMOKE_ONLY": "1"})
+        client = MagicMock()
+        client.__enter__.return_value = client
+        collection = client[DATABASE][COLLECTION]
+        eligible = replace(self.expense, amount=Decimal("1.00"), note="PRODUCTION SMOKE TEST")
+        with patch.object(store, "mongo", return_value=client) as mongo, patch.object(store, "promote"):
+            self.assertEqual(store.recover(), (0, 0))
+            with self.assertRaisesRegex(StoreError, "Only the approved"):
+                store.save(self.expense)
+            mongo.assert_not_called()
+            store.save(eligible)
+            with self.assertRaisesRegex(StoreError, "already been accepted"):
+                store.save(replace(eligible, interaction=32))
+            store.recover()
+            collection.insert_one.assert_called_once()
+            self.assertEqual(collection.find.call_args.args[0]["_id"], "21:31")
+
     def test_partial_sql_failure_recovers_same_event_and_rejects_changed_payload(self):
         store = open_store({**self.settings, "SPENDING_PROD_WRITES_ENABLED": "verified"})
         client = MagicMock()

@@ -5,6 +5,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
+from threading import Lock
 from urllib.request import build_opener
 from uuid import UUID
 
@@ -117,6 +118,11 @@ class ProductionStore:
         if gate not in ("disabled", "verified"):
             raise StoreError("Invalid SPENDING_PROD_WRITES_ENABLED.")
         self.writes = gate == "verified"
+        self.smoke_only = settings.get("SPENDING_PROD_SMOKE_ONLY", "0") == "1"
+        if self.smoke_only and set(self.categories) != {"food"}:
+            raise StoreError("Production smoke mode requires only the verified Food category.")
+        self._smoke_lock = Lock()
+        self._smoke_key: str | None = None
 
     def postgres(self):
         import psycopg
@@ -250,6 +256,15 @@ class ProductionStore:
         if not self.writes:
             raise StoreError("Production writes are disabled.")
         event = self.event(expense)
+        if self.smoke_only:
+            if (expense.category.strip().casefold(), event["amount"], event["note"]) != (
+                "food", "1.00", "PRODUCTION SMOKE TEST"
+            ):
+                raise StoreError("Only the approved Production smoke expense is allowed.")
+            with self._smoke_lock:
+                if self._smoke_key not in (None, event["_id"]):
+                    raise StoreError("The Production smoke expense has already been accepted.")
+                self._smoke_key = event["_id"]
         try:
             with self.mongo() as client:
                 collection = client[DATABASE][COLLECTION]
@@ -273,11 +288,17 @@ class ProductionStore:
         if not self.writes or not 1 <= limit <= 100:
             raise StoreError("Production recovery is disabled or the batch size is invalid.")
         completed = failed = 0
+        scope = {"owner": self.owner}
+        if self.smoke_only:
+            with self._smoke_lock:
+                if self._smoke_key is None:
+                    return 0, 0
+                scope["_id"] = self._smoke_key
         with self.mongo() as client:
             collection = client[DATABASE][COLLECTION]
             cutoff = datetime.now(timezone.utc)
             pending = collection.find({
-                "owner": self.owner, "status": "pending",
+                **scope, "status": "pending",
                 "retry_after": {"$lte": cutoff}, "expires_at": {"$gt": cutoff},
             }).sort([("retry_after", 1), ("_id", 1)]).limit(limit)
             for event in pending:
