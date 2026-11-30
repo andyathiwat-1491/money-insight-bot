@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 from database.mongodb.verify_production_queue import verify_queue
 from services.mvp import StoreError
 from services.production_queue import (
-    COLLECTION, PENDING_INDEX, TTL_INDEX, VALIDATOR, validate_atlas_uri,
+    COLLECTION, DATABASE, PENDING_INDEX, TTL_INDEX, VALIDATOR, validate_atlas_uri, verify_runtime,
 )
 
 
@@ -66,3 +66,15 @@ class ProductionQueueTests(unittest.TestCase):
         for value in (uri + "?w=1&w=majority", uri + "?tlsInsecure=true", uri + "#fragment"):
             with self.assertRaises(StoreError):
                 validate_atlas_uri(value, host)
+
+    def test_runtime_requires_exact_collection_permissions(self) -> None:
+        privilege = {"resource": {"db": DATABASE, "collection": COLLECTION},
+                     "actions": ["find", "insert", "update", "listIndexes"]}
+        self.database.client.admin.command.return_value = {"authInfo": {
+            "authenticatedUsers": [{}], "authenticatedUserPrivileges": [privilege],
+        }}
+        verify_runtime(self.database)
+        self.collection.list_indexes.assert_called_once_with()
+        privilege["resource"]["collection"] = ""
+        with self.assertRaisesRegex(StoreError, "queue-only role"):
+            verify_runtime(self.database)

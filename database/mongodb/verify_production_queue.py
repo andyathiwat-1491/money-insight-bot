@@ -9,7 +9,7 @@ from services.mvp import StoreError, config
 from services.production import setting
 from services.production_queue import (
     COLLECTION, DATABASE, PENDING_INDEX, TTL_INDEX, VALIDATOR, atlas_client,
-    validate_atlas_uri, verify_indexes,
+    validate_atlas_uri, verify_indexes, verify_runtime,
 )
 
 
@@ -35,19 +35,26 @@ def verify_queue(database: Database, *, create: bool = False) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--create", action="store_true", help="Create only if the queue is absent")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--create", action="store_true", help="Create only if the queue is absent")
+    action.add_argument("--runtime", action="store_true", help="Read-only check of runtime privileges and indexes")
     args = parser.parse_args()
     try:
         settings = config()
         if settings.get("SPENDING_PROD_WRITES_ENABLED", "disabled") != "disabled":
             raise StoreError("Keep Production writes disabled during Atlas queue verification.")
-        uri = setting(settings, "MONGODB_PROD_OPERATOR_URI")
+        uri = setting(settings, "MONGODB_PROD_URI" if args.runtime else "MONGODB_PROD_OPERATOR_URI")
         validate_atlas_uri(uri, setting(settings, "MONGODB_PROD_HOST"))
-        if uri in (settings.get("MONGODB_PROD_URI"), settings.get("MONGODB_TEST_URI")):
-            raise StoreError("Use a dedicated Production Atlas operator credential.")
+        other = "MONGODB_PROD_OPERATOR_URI" if args.runtime else "MONGODB_PROD_URI"
+        if uri in (settings.get(other), settings.get("MONGODB_TEST_URI")):
+            raise StoreError("Use separate Atlas operator, Production runtime, and TEST credentials.")
         with atlas_client(uri) as client:
-            verify_queue(client[DATABASE], create=args.create)
-        print("Production Atlas queue validator and indexes verified.")
+            if args.runtime:
+                verify_runtime(client[DATABASE])
+            else:
+                verify_queue(client[DATABASE], create=args.create)
+        print("Production Atlas runtime privileges and indexes verified." if args.runtime
+              else "Production Atlas queue validator and indexes verified.")
         return 0
     except StoreError as error:
         print(str(error))

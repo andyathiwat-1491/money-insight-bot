@@ -5,6 +5,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from pymongo import MongoClient
 from pymongo.collection import Collection
+from pymongo.database import Database
 
 from services.expense import MAX_DESCRIPTION_LENGTH
 from services.mvp import StoreError
@@ -92,3 +93,15 @@ def verify_indexes(collection: Collection) -> None:
         raise StoreError("Production Atlas retention index is missing or unusable.")
     if sum("expireAfterSeconds" in index for index in indexes) != 1:
         raise StoreError("Production Atlas queue has additional expiration policies.")
+
+
+def verify_runtime(database: Database) -> None:
+    auth = database.client.admin.command("connectionStatus", showPrivileges=True)["authInfo"]
+    resource = {"db": DATABASE, "collection": COLLECTION}
+    expected = {"find", "insert", "update", "listIndexes"}
+    privileges = auth.get("authenticatedUserPrivileges", [])
+    if (len(auth.get("authenticatedUsers", [])) != 1 or not privileges
+            or any(entry.get("resource") != resource for entry in privileges)
+            or {action for entry in privileges for action in entry.get("actions", [])} != expected):
+        raise StoreError("Production Atlas runtime privileges do not match the queue-only role.")
+    verify_indexes(database[COLLECTION])

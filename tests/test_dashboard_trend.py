@@ -4,7 +4,6 @@ import json
 import unittest
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from pathlib import Path
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
@@ -24,6 +23,14 @@ TRANSACTIONS = [
 
 
 class DashboardTrendTests(unittest.TestCase):
+    @patch("dashboard.app.config", return_value={"SPENDING_MODE": "demo"})
+    @patch("dashboard.app.configured_sqlite_store")
+    def test_default_dashboard_never_opens_demo_storage(self, store, _config) -> None:
+        app = AppTest.from_string("from dashboard.app import main\nmain()").run()
+        self.assertFalse(app.exception)
+        self.assertIn("Production Supabase", app.error[0].value)
+        store.assert_not_called()
+
     def chart_spec(self, start: date, end: date) -> dict:
         return daily_trend_chart(summarize_spending(TRANSACTIONS, start, end, {FOOD, COFFEE})).to_dict()
 
@@ -70,12 +77,12 @@ class DashboardTrendTests(unittest.TestCase):
         self.assertEqual(recorded_month_totals(rows, 2026, {FOOD}),
                          {date(2026, 10, 1): Decimal("15.50"), date(2026, 11, 1): Decimal("65")})
 
-    @patch("services.mvp.config", return_value={"SPENDING_MODE": "demo", "SPENDING_OWNER_DISCORD_ID": "101"})
-    @patch("services.demo.configured_sqlite_store")
+    @patch("dashboard.app.config", return_value={"SPENDING_MODE": "demo", "SPENDING_OWNER_DISCORD_ID": "101"})
+    @patch("dashboard.app.configured_sqlite_store")
     def test_streamlit_reruns_trend_when_date_or_category_changes(self, store, _config) -> None:
         store.return_value.list_expenses.return_value = TRANSACTIONS
-        app_path = Path(__file__).resolve().parents[1] / "dashboard" / "app.py"
-        app = AppTest.from_file(str(app_path), default_timeout=15).run()
+        app = AppTest.from_string("from dashboard.app import main\nmain(allow_local_demo=True)",
+                                  default_timeout=15).run()
         self.assertFalse(app.exception)
         app.selectbox[0].set_value(2026)
         app.selectbox[1].set_value(11)

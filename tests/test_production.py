@@ -39,6 +39,25 @@ class ProductionTests(unittest.TestCase):
             mongo.assert_not_called()
             postgres.assert_not_called()
 
+    def test_production_bot_exposes_only_cloud_ingress_and_help(self):
+        from discord_bot.bot import MoneyInsightBot
+
+        store = open_store(self.settings)
+        bot = MoneyInsightBot(store.guild, store, store.actor)
+        self.assertEqual({command.name for command in bot.tree.get_commands(guild=bot.development_guild)},
+                         {"help", "expense"})
+        self.assertEqual(bot.tree.get_commands(), [])
+        self.assertFalse(bot.intents.dm_messages)
+        self.assertFalse(bot.recover_pending.is_running())
+
+    @patch("discord_bot.bot.config", return_value={"SPENDING_MODE": "demo"})
+    @patch("discord_bot.bot.open_store")
+    def test_default_bot_entry_rejects_development_settings(self, store, _config):
+        from discord_bot.bot import main
+
+        self.assertEqual(main(), 1)
+        store.assert_not_called()
+
     def test_writer_rejects_unverified_postgres_major_before_running_sql(self):
         store = open_store(self.settings)
         connection = MagicMock()

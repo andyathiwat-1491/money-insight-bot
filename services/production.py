@@ -15,7 +15,7 @@ from pymongo.errors import DuplicateKeyError
 
 from services.expense import parse_expense_amount, validate_expense_description
 from services.mvp import Expense, StoreError
-from services.production_queue import DATABASE, COLLECTION, atlas_client, validate_atlas_uri, verify_indexes
+from services.production_queue import DATABASE, COLLECTION, atlas_client, validate_atlas_uri, verify_runtime
 from services.supabase_read import NoRedirect, SupabaseReader
 
 PROJECT_REF = "txghbdxapecqmddlwkhn"
@@ -182,7 +182,7 @@ class ProductionStore:
                 raise StoreError("Production replay function security checks failed.")
         with self.mongo() as client:
             client.admin.command("ping")
-            verify_indexes(client[DATABASE][COLLECTION])
+            verify_runtime(client[DATABASE])
 
     def list_expenses(self, actor: int) -> list[Transaction]:
         raise StoreError("View Production spending in the authenticated dashboard.")

@@ -221,9 +221,8 @@ class LiveDemoTests(unittest.TestCase):
 
     def test_dashboard_dialog_resets_and_rerenders_zero_kpis(self) -> None:
         self.store.save(self.expense)
-        app_path = Path(__file__).resolve().parents[1] / "dashboard" / "app.py"
-        with patch("services.mvp.config", return_value=self.settings):
-            app = AppTest.from_file(str(app_path)).run()
+        with patch("dashboard.app.config", return_value=self.settings):
+            app = AppTest.from_string("from dashboard.app import main\nmain(allow_local_demo=True)").run()
             self.assertFalse(app.exception)
             app.selectbox[0].set_value(2026)
             app.selectbox[1].set_value(11)

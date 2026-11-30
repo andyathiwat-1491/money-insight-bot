@@ -1,4 +1,4 @@
-"""Run Money Insight Bot in one Discord development server."""
+"""Run Money Insight Bot for the configured Discord guild."""
 
 import asyncio
 import logging
@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import aiohttp
 import discord
 from discord import app_commands
+from discord.ext import tasks
 
 from discord_bot.receipt import MAX_BATCH_IMAGES, ReceiptBatch, ReceiptPreview, ReceiptSource, ReceiptUpload
 from services.expense import MAX_DESCRIPTION_LENGTH, parse_expense_amount, validate_expense_description
@@ -45,7 +46,8 @@ async def read_receipt_image(image: discord.Attachment) -> bytes:
 class MoneyInsightBot(discord.Client):
     def __init__(self, guild_id: int, store: Store | None = None, owner: int | None = None) -> None:
         intents = discord.Intents.none()
-        intents.dm_messages = True
+        self.production = isinstance(store, ProductionStore)
+        intents.dm_messages = not self.production
         super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none(), max_messages=None)
         self.development_guild = discord.Object(id=guild_id)
         self.store = store
@@ -61,10 +63,14 @@ class MoneyInsightBot(discord.Client):
             ("summary", "Show your spending for today in Bangkok.", self.show_summary),
             ("receipt", RECEIPT_DESCRIPTION, self.review_receipt),
         ):
+            if self.production and name not in ("help", "expense"):
+                continue
             self.tree.add_command(
                 app_commands.Command(name=name, description=description, callback=callback),
                 guild=self.development_guild,
             )
+        if self.production:
+            return
         self.dm_receipt = app_commands.Command(
             name="receipt", description=RECEIPT_DESCRIPTION, callback=self.review_receipt,
             allowed_contexts=app_commands.AppCommandContext(
@@ -109,6 +115,13 @@ class MoneyInsightBot(discord.Client):
                 view.close_review("ไม่สามารถเปิดหน้าตรวจใบเสร็จได้")
 
     async def show_help(self, interaction: discord.Interaction) -> None:
+        if self.production:
+            await interaction.response.send_message(
+                "**Money Insight Bot**\nUse /expense to record a THB expense. "
+                "Sign in to the dashboard to review your spending.",
+                ephemeral=True,
+            )
+            return
         mode = "Storage is in preview mode." if self.store is None else "Use synthetic transactions in this development bot."
         await interaction.response.send_message(
             f"**Money Insight Bot**\n/expense takes an amount, category and optional note.\n"
@@ -176,7 +189,8 @@ class MoneyInsightBot(discord.Client):
         except StoreError as error:
             message = str(error)
         except Exception:
-            message = "Couldn't confirm the save. Check /summary before submitting another expense."
+            message = ("Couldn't confirm the save. Check the dashboard before submitting again."
+                       if self.production else "Couldn't confirm the save. Check /summary before submitting again.")
         await interaction.followup.send(message, ephemeral=True)
 
     async def receipt_store(self, interaction: discord.Interaction) -> DemoStore | None:
@@ -273,6 +287,13 @@ class MoneyInsightBot(discord.Client):
 
     async def setup_hook(self) -> None:
         commands = await self.tree.sync(guild=self.development_guild)
+        if self.production:
+            if {command.name for command in commands} != {"help", "expense"}:
+                raise discord.DiscordException("Production commands did not synchronize.")
+            if self.store.writes:
+                self.recover_pending.start()
+            print("Production guild commands synchronized.", flush=True)
+            return
         if not {"help", "expense", "summary", "receipt"} <= {command.name for command in commands}:
             raise discord.DiscordException("Expected development guild commands are missing.")
         print("Development guild commands synchronized.", flush=True)
@@ -282,12 +303,33 @@ class MoneyInsightBot(discord.Client):
         await self.http.upsert_global_command(self.application_id, self.dm_receipt.to_dict(self.tree))
         print("DM /receipt command synchronized.", flush=True)
 
+    @tasks.loop(minutes=5, reconnect=False)
+    async def recover_pending(self) -> None:
+        if isinstance(self.store, ProductionStore):
+            try:
+                completed, failed = await asyncio.to_thread(self.store.recover)
+            except Exception:
+                print("Production queue recovery failed. A later run will retry.", flush=True)
+            else:
+                if completed or failed:
+                    print(f"Production recovery: {completed} confirmed, {failed} awaiting retry.", flush=True)
 
-def main() -> int:
+    @recover_pending.before_loop
+    async def wait_for_recovery_start(self) -> None:
+        await self.wait_until_ready()
+
+    async def close(self) -> None:
+        if self.recover_pending.is_running():
+            self.recover_pending.cancel()
+        await super().close()
+
+
+def main(*, allow_development: bool = False) -> int:
     logging.disable(logging.CRITICAL)
     try:
         settings = config()
-        if settings.get("SPENDING_MODE") == "production":
+        mode = settings.get("SPENDING_MODE", "production")
+        if mode == "production":
             store = ProductionStore(settings)
             token = setting(settings, "DISCORD_PROD_BOT_TOKEN")
             if token == settings.get("DISCORD_BOT_TOKEN"):
@@ -296,6 +338,8 @@ def main() -> int:
                 store.preflight()
             MoneyInsightBot(store.guild, store, store.actor).run(token, log_handler=None)
             return 0
+        if not allow_development:
+            raise StoreError("Configure this Discord bot for Production cloud access.")
         guild_id = settings.get("DISCORD_GUILD_ID", "").strip()
         token = settings.get("DISCORD_BOT_TOKEN", "").strip()
         if not guild_id.isascii() or not guild_id.isdecimal() or len(guild_id) > 20 or not 0 < int(guild_id) < 2**64:
@@ -314,7 +358,7 @@ def main() -> int:
         print("Discord startup, command synchronization, or storage failed.")
         return 1
     except Exception:
-        print("Startup failed. Check TEST connectivity and permissions.")
+        print("Startup failed. Check the configured cloud connectivity and permissions.")
         return 1
     return 0
 

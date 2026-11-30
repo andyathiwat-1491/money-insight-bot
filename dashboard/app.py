@@ -237,18 +237,17 @@ def show_monthly(totals: dict[date, Decimal], year: int, month: int, *, compare:
         st.caption("Totals reflect available records. The current month can be incomplete.")
 
 
-def main() -> None:
+def main(*, allow_local_demo: bool = False) -> None:
     st.set_page_config(page_title="Money Insight · Spending analytics", page_icon=":material/payments:",
                        layout="wide", initial_sidebar_state="auto")
     st.html(STYLES)
     today = datetime.now(BANGKOK).date()
     try:
         settings = config()
-        mode = settings.get("SPENDING_MODE")
-        if mode not in ("demo", "production"):
+        mode = settings.get("SPENDING_MODE", "production")
+        if mode != "production" and not (allow_local_demo and mode == "demo"):
             st.title("Money Insight")
-            st.info("The dashboard displays stored expenses in Demo and Production. "
-                    "Preview and TEST continue to run through the bot and CLI.")
+            st.error("Configure this dashboard for Production Supabase access.")
             return
         bind_address = st.get_option("server.address")
         if bind_address not in LOOPBACK:
@@ -267,7 +266,7 @@ def main() -> None:
         st.error(str(error))
         return
     except Exception:
-        st.error("Couldn't load stored expenses. Check the local data store configuration.")
+        st.error("Couldn't load expenses. Check the dashboard configuration and try again.")
         return
 
     years = sorted({row.occurred_at.astimezone(BANGKOK).year for row in transactions} | {today.year}, reverse=True)
