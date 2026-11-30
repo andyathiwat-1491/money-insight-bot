@@ -6,7 +6,7 @@ Money Insight Bot records real THB expenses from Discord and presents owner-scop
 
 | Component | Status |
 |---|---|
-| Atlas database | Authenticated TLS access verified. The existing three collections passed backup and isolated restore. The Production queue and dedicated runtime account are pending. |
+| Atlas database | Authenticated TLS access verified on the existing Free/M0 cluster. The Production queue was created and its validator and indexes verified. The existing three collections passed backup and isolated restore. The dedicated runtime account is pending. |
 | Supabase PostgreSQL | Production PostgreSQL 17.12 authentication, read-only access and application backup and isolated restore passed. Migrations 03/04 and the restricted runtime login remain pending. |
 | Discord ingestion | Implemented for one allowlisted Discord owner, application and guild. Deployment and a controlled cloud transaction remain pending. |
 | Streamlit | Production entry point requires Supabase Auth and reads owner-scoped data. Live Production dashboard verification remains pending. |
