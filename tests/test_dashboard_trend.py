@@ -23,6 +23,19 @@ TRANSACTIONS = [
 
 
 class DashboardTrendTests(unittest.TestCase):
+    @patch("dashboard.app.config", return_value={"SPENDING_MODE": "production"})
+    @patch("dashboard.app.st.get_option", return_value="127.0.0.1")
+    @patch("dashboard.app.production_transactions")
+    def test_production_category_filter_uses_owner_data(self, load, _bind, _config) -> None:
+        for available in (("Food",), ()):
+            with self.subTest(available=available):
+                load.return_value = ([], available)
+                app = AppTest.from_string("from dashboard.app import main\nmain()").run()
+                self.assertFalse(app.exception)
+                self.assertEqual(app.multiselect[0].options, list(available))
+                self.assertEqual(app.multiselect[0].value, list(available))
+                self.assertTrue(any("No recorded expenses" in item.value for item in app.info))
+
     @patch("dashboard.app.config", return_value={"SPENDING_MODE": "demo"})
     @patch("dashboard.app.configured_sqlite_store")
     def test_default_dashboard_never_opens_demo_storage(self, store, _config) -> None:

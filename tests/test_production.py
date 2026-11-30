@@ -115,10 +115,14 @@ class ProductionTests(unittest.TestCase):
 
         def read(path, token):
             calls.append((path, token))
-            return {"id": self.settings["SUPABASE_PROD_OWNER_UUID"]} if path == "/auth/v1/user" else []
+            if path == "/auth/v1/user":
+                return {"id": self.settings["SUPABASE_PROD_OWNER_UUID"]}
+            if "/categories?" in path and "&id=" not in path:
+                return [{"id": "synthetic-category", "name": "Food"}]
+            return []
 
         with patch.object(reader, "request", side_effect=read):
-            self.assertEqual(reader.list_expenses(0), [])
+            self.assertEqual(reader.expenses_and_categories(0), ([], ("Food",)))
         self.assertEqual(calls[0], ("/auth/v1/user", "synthetic-session"))
         self.assertTrue(all(self.settings["SUPABASE_PROD_OWNER_UUID"] in path for path, _ in calls[1:]))
 

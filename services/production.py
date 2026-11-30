@@ -27,6 +27,22 @@ PROMOTE = "spending_private.promote_production_discord_expense"
 SIGNATURE = f"{PROMOTE}(text,text,text,timestamptz,numeric,uuid,uuid,text)"
 
 
+def writer_function_oids(connection) -> tuple[int, int]:
+    """Resolve reviewed routines even when the login lacks schema USAGE."""
+    arguments = "text, text, text, timestamp with time zone, numeric, uuid"
+    wrapper, original = connection.execute("""
+        SELECT max(p.oid::bigint) FILTER (WHERE p.proname='promote_production_discord_expense'
+                                               AND oidvectortypes(p.proargtypes)=%s),
+               max(p.oid::bigint) FILTER (WHERE p.proname='promote_discord_slash_expense'
+                                               AND oidvectortypes(p.proargtypes)=%s)
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='spending_private'
+    """, (arguments + ", uuid, text", arguments)).fetchone()
+    if wrapper is None or original is None:
+        raise StoreError("Production SQL promotion routines were not found.")
+    return wrapper, original
+
+
 def setting(settings: dict[str, str], name: str) -> str:
     value = settings.get(name, "").strip()
     if not value or value.startswith("<"):
@@ -115,31 +131,31 @@ class ProductionStore:
     def mongo(self) -> MongoClient:
         return atlas_client(self.uri)
 
-    def check_writer(self, connection) -> None:
+    @staticmethod
+    def check_writer(connection) -> None:
         if not 170000 <= connection.info.server_version < 180000:
             raise StoreError("Production requires a verified PostgreSQL 17 server.")
+        wrapper, original = writer_function_oids(connection)
         for expected_role, expected_execute in ((LOGIN, False), (WRITER, True)):
             if expected_execute:
                 connection.execute("SET LOCAL ROLE spending_discord_expense_writer")
             row = connection.execute("""
                 SELECT current_user, session_user,
-                       has_function_privilege(current_user, to_regprocedure(%s), 'EXECUTE'),
-                       has_function_privilege(current_user, to_regprocedure(%s), 'EXECUTE'),
+                       has_function_privilege(current_user, %s::oid, 'EXECUTE'),
+                       has_function_privilege(current_user, %s::oid, 'EXECUTE'),
                        rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication
                            OR rolinherit OR rolcanlogin <> (current_user = session_user),
                        pg_has_role(current_user, 'spending_discord_expense_owner', 'MEMBER'),
                        EXISTS (
-                         SELECT FROM unnest(ARRAY['public.users','public.categories',
-                             'public.transactions','public.daily_summaries','public.spending_insights',
-                             'public.report_rebuild_state','spending_private.production_discord_replay']) t(name)
-                         WHERE has_any_column_privilege(current_user, to_regclass(name),
-                                 'SELECT,INSERT,UPDATE,REFERENCES')
-                            OR has_table_privilege(current_user, to_regclass(name),
-                                 'DELETE,TRUNCATE,TRIGGER,MAINTAIN')
+                         SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                         WHERE ((n.nspname='public' AND c.relname IN ('users','categories',
+                             'transactions','daily_summaries','spending_insights','report_rebuild_state'))
+                             OR (n.nspname='spending_private' AND c.relname='production_discord_replay'))
+                         AND (has_any_column_privilege(current_user, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                              OR has_table_privilege(current_user, c.oid, 'DELETE,TRUNCATE,TRIGGER,MAINTAIN'))
                        )
                 FROM pg_roles WHERE rolname = current_user
-                """, (SIGNATURE,
-                      "spending_private.promote_discord_slash_expense(text,text,text,timestamptz,numeric,uuid)")).fetchone()
+                """, (wrapper, original)).fetchone()
             if row != (expected_role, LOGIN, expected_execute, False, False, False, False):
                 raise StoreError("Production SQL writer permissions failed verification.")
 

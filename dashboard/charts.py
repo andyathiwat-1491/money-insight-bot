@@ -58,7 +58,7 @@ def category_chart(totals: dict[str, Decimal], *, donut: bool) -> go.Figure:
     if donut:
         categories = [category for category in categories if totals[category] > 0]
     amounts = [float(totals[category]) for category in categories]
-    colors = [COLORS[category] for category in categories]
+    colors = [COLORS.get(category, "#7c3aed") for category in categories]
     if donut:
         figure = go.Figure(go.Pie(
             labels=categories, values=amounts, sort=False, hole=.68, showlegend=True,

@@ -65,7 +65,7 @@ def show_demo_controls(store: DemoStore, settings: dict[str, str], bind_address:
         confirm_demo_reset(*target)
 
 
-def production_transactions(settings: dict[str, str]) -> list[Transaction] | None:
+def production_transactions(settings: dict[str, str]) -> tuple[list[Transaction], tuple[str, ...]] | None:
     from services.production import ProductionReader
 
     reader = ProductionReader(settings)
@@ -89,7 +89,7 @@ def production_transactions(settings: dict[str, str]) -> list[Transaction] | Non
     reader.session_token = st.session_state["production_access_token"]
     try:
         with st.spinner("Loading expenses…"):
-            return reader.list_expenses(0)
+            return reader.expenses_and_categories(0)
     except Exception:
         del st.session_state["production_access_token"]
         st.error("Production data could not be read. Sign in again.")
@@ -254,14 +254,16 @@ def main(*, allow_local_demo: bool = False) -> None:
             st.error("Stored expenses require a loopback-only dashboard.")
             return
         if mode == "production":
-            rows = production_transactions(settings)
-            if rows is None:
+            production_data = production_transactions(settings)
+            if production_data is None:
                 return
+            transactions, category_options = production_data
         else:
             with st.spinner("Loading expenses…"):
                 store = configured_sqlite_store(settings, read_only=True)
                 rows = store.list_expenses(owner_id(settings))
-        transactions = [replace(row, category=dashboard_category(row.category)) for row in rows]
+            transactions = [replace(row, category=dashboard_category(row.category)) for row in rows]
+            category_options = EXPENSE_CATEGORIES
     except StoreError as error:
         st.error(str(error))
         return
@@ -284,9 +286,12 @@ def main(*, allow_local_demo: bool = False) -> None:
         )
         with st.expander("Categories"):
             selected_categories = st.multiselect(
-                "Selected categories", EXPENSE_CATEGORIES, default=EXPENSE_CATEGORIES,
+                "Selected categories", category_options, default=category_options, disabled=not category_options,
             )
-        st.caption(f"{len(selected_categories)} of {len(EXPENSE_CATEGORIES)} categories selected")
+        if category_options:
+            st.caption(f"{len(selected_categories)} of {len(category_options)} categories selected")
+        else:
+            st.caption("No categories are available for your account.")
         if mode == "demo":
             with st.expander("Demo controls"):
                 show_demo_controls(store, settings, bind_address)

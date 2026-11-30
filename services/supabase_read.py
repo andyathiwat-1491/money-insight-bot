@@ -46,6 +46,9 @@ class SupabaseReader:
         return {row["id"]: row["name"] for row in rows}
 
     def list_expenses(self, actor: int) -> list[Transaction]:
+        return self.expenses_and_categories(actor)[0]
+
+    def expenses_and_categories(self, actor: int) -> tuple[list[Transaction], tuple[str, ...]]:
         token, owner = self.authenticated_owner(actor)
         categories = self.categories(token, owner)
         rows = self.rows("transactions", token, {
@@ -56,10 +59,12 @@ class SupabaseReader:
             "processing_status": "eq.processed",
             "currency": "eq.THB",
         })
-        return [
+        transactions = [
             Transaction(datetime.fromisoformat(row["occurred_at"]),
                         categories.get(row["category_id"], "Uncategorized"),
                         row["counterparty"] or "", Decimal(str(row["amount"])), row["currency"])
             for row in rows
         ]
+        names = set(categories.values()) | {transaction.category for transaction in transactions}
+        return transactions, tuple(sorted(names, key=lambda name: (name.casefold(), name)))
 
