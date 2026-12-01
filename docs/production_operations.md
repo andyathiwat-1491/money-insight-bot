@@ -36,3 +36,9 @@ The Production report process is independent of ingestion. Leave both report act
 5. Inspect the Task Scheduler history, process exit status and the intended private DM after an actual 23:59 trigger. A preview or manual test establishes its own result. Disable the task for maintenance. On reboot, confirm the task is still enabled only if approved, the Windows account can decrypt the files, the clock is correct, and the same ledger path is available.
 
 Windows must be awake and online at 23:59. The cloud data stores can remain reachable while the PC is off. The local bot, ETL recovery, Streamlit and Windows task require a running host. The report job does not catch up after the 23:59 window. Use the approved preview and reconcile before deciding whether to send a missed report manually.
+
+## Monthly TEST Discord reports
+
+The Windows monthly task runs at 09:00 Asia/Bangkok on the first day of each month. It reads the previous complete Bangkok calendar month and sends a private DM only after verifying the TEST Auth fingerprint, Discord owner mapping and bot application. The November 2026 manual TEST report was accepted by Discord. The recurring trigger was enabled on December 1, 2026. Its first actual scheduled delivery remains to be observed.
+
+Run `scripts/Register-ProductionMonthlyTestReport.ps1` from the Windows account that owns the existing TEST DPAPI vault. The script checks the account, action, working directory, calendar trigger and next run. Leave that user signed in and the Bangkok Windows host awake and online at 09:00. Missed windows are skipped. The runner checks the private DM history and holds a durable owner/month reservation before sending. If the result is unclear, reconcile the private DM and local status log before taking further action.

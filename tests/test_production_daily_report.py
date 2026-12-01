@@ -12,6 +12,16 @@ from services.spending import Transaction, recorded_month_totals, summarize_spen
 
 
 class ProductionDailyReportTests(TestCase):
+    def test_monthly_report_includes_only_the_requested_bangkok_month(self) -> None:
+        rows = [
+            Transaction(datetime(2026, 11, 30, 16, 59, tzinfo=timezone.utc), "Food", "", Decimal("1.00"), "THB"),
+            Transaction(datetime(2026, 11, 30, 17, 0, tzinfo=timezone.utc), "Food", "", Decimal("5.00"), "THB"),
+        ]
+        report = format_report(rows, date(2026, 11, 1), through=date(2026, 11, 30))
+        self.assertIn("Monthly spending for November 2026", report)
+        self.assertIn("Gross expenses: THB 1.00 across 1 expense(s)", report)
+        self.assertIn("Net spending: THB 1.00", report)
+
     def test_refunds_are_booked_independently_of_original_expense(self) -> None:
         def row(timestamp: str, amount: str, kind: str, currency: str = "THB") -> Transaction:
             return Transaction(datetime.fromisoformat(timestamp), "Food", "", Decimal(amount), currency, kind)
