@@ -30,8 +30,9 @@ def daily_trend_chart(summary: SpendingSummary) -> go.Figure:
     days = sorted(summary.by_day)
     dates = [day.isoformat() for day in days]
     amounts = [float(summary.by_day[day]) for day in days]
-    shared = dict(x=dates, y=amounts, customdata=[day.strftime("%d %b %Y") for day in days],
-                  hovertemplate="%{customdata}<br>THB %{y:,.2f}<extra></extra>")
+    shared = dict(x=dates, y=amounts,
+                  customdata=[[day.strftime("%d %b %Y"), f"{summary.by_day[day]:,.2f}"] for day in days],
+                  hovertemplate="%{customdata[0]}<br>THB %{customdata[1]}<extra></extra>")
     if len(days) <= 2:
         trace = go.Bar(**shared, marker_color=PURPLE, width=.47, marker_cornerradius=6)
     else:
@@ -63,7 +64,8 @@ def category_chart(totals: dict[str, Decimal], *, donut: bool) -> go.Figure:
         figure = go.Figure(go.Pie(
             labels=categories, values=amounts, sort=False, hole=.68, showlegend=True,
             marker=dict(colors=colors, line=dict(color="#ffffff", width=3)),
-            textinfo="none", hovertemplate="%{label}<br>THB %{value:,.2f} · %{percent}<extra></extra>",
+            customdata=[f"{totals[category]:,.2f}" for category in categories],
+            textinfo="none", hovertemplate="%{label}<br>THB %{customdata} · %{percent}<extra></extra>",
         ))
         figure.update_layout(legend=dict(orientation="h", x=.5, xanchor="center", y=-.04,
                                          font=dict(size=11)))
@@ -73,7 +75,8 @@ def category_chart(totals: dict[str, Decimal], *, donut: bool) -> go.Figure:
         figure = go.Figure(go.Bar(
             x=amounts, y=categories, orientation="h",
             marker=dict(color=colors, cornerradius=6),
-            hovertemplate="%{y}<br>THB %{x:,.2f}<extra></extra>",
+            customdata=[f"{totals[category]:,.2f}" for category in categories],
+            hovertemplate="%{y}<br>THB %{customdata}<extra></extra>",
         ))
         figure.update_xaxes(title="THB", tickformat=",.0f")
         figure.update_yaxes(autorange="reversed", showgrid=False)
@@ -86,7 +89,8 @@ def monthly_chart(totals: dict[date, Decimal], selected_month: int | None = None
         y=[float(value) for value in totals.values()],
         marker=dict(color=[PURPLE if month.month == selected_month else "#3e71e8" for month in totals],
                     cornerradius=7),
-        hovertemplate="%{x}<br>THB %{y:,.2f}<extra></extra>",
+        customdata=[f"{value:,.2f}" for value in totals.values()],
+        hovertemplate="%{x}<br>THB %{customdata}<extra></extra>",
     )))
     figure.update_xaxes(type="category", showgrid=False)
     figure.update_yaxes(title="THB", tickformat=",.0f", rangemode="tozero")

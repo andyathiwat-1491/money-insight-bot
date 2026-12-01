@@ -33,6 +33,11 @@ class Transaction:
     description: str
     amount: Decimal
     currency: str
+    transaction_type: str = "expense"
+
+    @property
+    def spending_effect(self) -> Decimal:
+        return -self.amount if self.transaction_type == "refund" else self.amount
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,10 @@ class SpendingSummary:
     by_day: dict[date, Decimal]
     total: Decimal
     daily_average: Decimal
+    gross: Decimal
+    refunds: Decimal
+    expense_count: int
+    refunds_by_category: dict[str, Decimal]
 
     @property
     def highest_category(self) -> str | None:
@@ -58,16 +67,24 @@ def summarize_spending(
     by_day = dict.fromkeys((start + timedelta(days=offset) for offset in range(day_count)), ZERO)
     by_category: dict[str, Decimal] = {}
     matching = []
+    refunds_by_category: dict[str, Decimal] = {}
+    expense_count = 0
     for transaction in transactions:
         day = transaction.occurred_at.astimezone(BANGKOK).date()
-        if day in by_day and transaction.category in categories and transaction.currency == "THB":
+        if (day in by_day and transaction.category in categories and transaction.currency == "THB"
+                and transaction.transaction_type in {"expense", "refund"}):
             matching.append(transaction)
-            by_day[day] += transaction.amount
-            by_category[transaction.category] = by_category.get(transaction.category, ZERO) + transaction.amount
+            by_day[day] += transaction.spending_effect
+            totals = refunds_by_category if transaction.transaction_type == "refund" else by_category
+            totals[transaction.category] = totals.get(transaction.category, ZERO) + transaction.amount
+            expense_count += transaction.transaction_type == "expense"
 
     total = sum(by_day.values(), ZERO)
     matching.sort(key=lambda transaction: transaction.occurred_at, reverse=True)
-    return SpendingSummary(matching, by_category, by_day, total, total / day_count)
+    return SpendingSummary(
+        matching, by_category, by_day, total, total / day_count, sum(by_category.values(), ZERO),
+        sum(refunds_by_category.values(), ZERO), expense_count, refunds_by_category,
+    )
 
 
 def recorded_month_totals(
@@ -78,5 +95,5 @@ def recorded_month_totals(
     months: dict[date, Decimal] = {}
     for transaction in reversed(summary.transactions):
         month = transaction.occurred_at.astimezone(BANGKOK).date().replace(day=1)
-        months[month] = months.get(month, ZERO) + transaction.amount
+        months[month] = months.get(month, ZERO) + transaction.spending_effect
     return months

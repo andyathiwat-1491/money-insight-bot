@@ -32,6 +32,7 @@ exports/
 reports/
 generated_reports/
 artifacts/
+.local-archive/
 
 # Python environments and caches
 .venv/
@@ -53,6 +54,7 @@ htmlcov/
 pgpass.conf
 pg_service.conf
 .netrc
+*.dpapi
 *.crt
 *.sql.gz
 *.dump
@@ -64,9 +66,8 @@ pg_service.conf
 .publish/
 .migration-rehearsal/
 
-# Local databases, backups and archives
+# Local database files and backup exports
 *.db
 *.db-*
 *.sql.bak
 *.sql.zip
-.local-archive/

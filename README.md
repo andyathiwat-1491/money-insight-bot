@@ -8,8 +8,8 @@ Money Insight Bot records real THB expenses from Discord and presents owner-scop
 |---|---|
 | Atlas database | Authenticated TLS access verified on the existing Free/M0 cluster. The Production queue was created and its validator and indexes verified. The existing three collections passed backup and isolated restore. The dedicated runtime account passed read-only TLS, privilege and index verification. |
 | Supabase PostgreSQL | Production PostgreSQL 17.12 authentication, read-only access and application backup and isolated restore passed. Migrations 03/04 passed deployment verification. The restricted runtime login passed TLS, role switching and direct-access denial checks. |
-| Discord ingestion | Implemented for one allowlisted Discord owner, application and guild. An isolated TEST owner submitted one real expense. Atlas, ETL, PostgreSQL ledger and transaction verification passed, including same-key replay. Writes are disabled. |
-| Streamlit | Production entry point requires Supabase Auth and reads owner-scoped data. Real owner sign-in, Food visibility through PostgREST, owner isolation and the zero-expense view passed. The category filter reads the signed-in account categories. |
+| Discord ingestion | Implemented for one allowlisted Discord owner, application and guild. An isolated TEST owner submitted one real expense. Atlas, ETL, PostgreSQL ledger and transaction verification passed, including same-key replay. The independent read-only reconciliation passed, including zero pending TEST events and the unchanged MAIN baseline. The bot and recovery are stopped, with writes disabled. |
+| Streamlit | Production Auth and owner-scoped PostgREST reads work. The live TEST screen is pending access to the mapped TEST Auth account. The last live sign-in resolved to a different owner. |
 
 The Production entry points do not fall back to local or generated transaction data. Keep writes disabled while the rollout gates are pending. Each bot process uses one owner. The proposed one-expense smoke test requires a dedicated owner configuration and explicit approval. [Cloud smoke test](docs/production_cloud_smoke_test.md) [Production readiness runbook](docs/production_readiness.md)
 
@@ -26,7 +26,7 @@ python -m streamlit run dashboard/app.py
 
 Stop each process with Ctrl+C in its terminal. After writes are authorized, the bot checks the queue every five minutes in bounded batches. Use `python -m services.mvp_cli recover` for an operator-triggered retry after reviewing outstanding work. Recovery logs report counts and status without transaction details. The recovery loop is enabled only when writes are authorized. With writes disabled, stop any running bot process to ensure it cannot continue using older settings. The dashboard shows Bangkok date and category filters, Plotly charts, and searchable expenses. [Dashboard guide](docs/DASHBOARD.md)
 
-The Production dashboard currently charts verified, processed THB expenses. The dashboard uses gross expenses. Refund-adjusted reporting and automated Production delivery at 23:59 Asia/Bangkok remain release gates. Keep the local report delivery workflow disabled in Production. [Operations and verification](docs/production_operations.md)
+The Production dashboard uses verified, processed THB expenses and refunds. Net reports use the refund's Bangkok booking date. Category charts use gross expenses, with refunds listed separately. The Windows daily report runner checks the owner and private recipient binding. Live delivery and an observed 23:59 trigger remain release gates. [Operations and verification](docs/production_operations.md)
 
 Run offline regression tests with `python -B -m unittest discover -s tests`. Integration fixtures remain available for an isolated TEST environment. [TEST setup](docs/supabase_test_deployment.md)
 

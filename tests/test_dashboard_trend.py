@@ -26,6 +26,28 @@ class DashboardTrendTests(unittest.TestCase):
     @patch("dashboard.app.config", return_value={"SPENDING_MODE": "production"})
     @patch("dashboard.app.st.get_option", return_value="127.0.0.1")
     @patch("dashboard.app.production_transactions")
+    def test_refund_adjusts_net_chart_and_history_but_not_gross_share(self, load, _bind, _config) -> None:
+        load.return_value = ([
+            Transaction(datetime(2026, 11, 29, 17, tzinfo=timezone.utc), "Food", "", Decimal("1.00"), "THB"),
+            Transaction(datetime(2026, 11, 30, 16, tzinfo=timezone.utc), "Food", "", Decimal("0.25"), "THB", "refund"),
+        ], ("Food",))
+        app = AppTest.from_string("from dashboard.app import main\nmain()").run()
+        app.selectbox[0].set_value(2026)
+        app.selectbox[1].set_value(11)
+        app.run()
+        self.assertFalse(app.exception)
+        daily, category = [json.loads(chart.proto.spec)["data"][0] for chart in app.get("plotly_chart")]
+        self.assertEqual(daily["y"][-1], 0.75)
+        self.assertEqual(category["values"], [1.0])
+        self.assertEqual(app.dataframe[0].value["Amount (THB)"].tolist(), ["THB -0.25", "THB 1.00"])
+        self.assertTrue(any("THB 0.75" in item.proto.body for item in app.get("html")))
+        app.radio[0].set_value("Spending Trends").run()
+        monthly = json.loads(app.get("plotly_chart")[1].proto.spec)["data"][0]
+        self.assertEqual(monthly["y"], [0.75])
+
+    @patch("dashboard.app.config", return_value={"SPENDING_MODE": "production"})
+    @patch("dashboard.app.st.get_option", return_value="127.0.0.1")
+    @patch("dashboard.app.production_transactions")
     def test_production_category_filter_uses_owner_data(self, load, _bind, _config) -> None:
         for available in (("Food",), ()):
             with self.subTest(available=available):

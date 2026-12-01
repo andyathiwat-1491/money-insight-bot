@@ -49,12 +49,27 @@ class SupabaseReader:
         return self.expenses_and_categories(actor)[0]
 
     def expenses_and_categories(self, actor: int) -> tuple[list[Transaction], tuple[str, ...]]:
+        return self._spending_and_categories(actor, include_refunds=False)
+
+    def spending_and_categories(
+        self, actor: int, *, window: tuple[datetime, datetime] | None = None
+    ) -> tuple[list[Transaction], tuple[str, ...]]:
+        return self._spending_and_categories(actor, include_refunds=True, window=window)
+
+    def _spending_and_categories(
+        self, actor: int, *, include_refunds: bool, window: tuple[datetime, datetime] | None = None
+    ) -> tuple[list[Transaction], tuple[str, ...]]:
         token, owner = self.authenticated_owner(actor)
         categories = self.categories(token, owner)
+        period = {}
+        if window is not None:
+            start, end = window
+            period["and"] = f"(occurred_at.gte.{start.isoformat()},occurred_at.lt.{end.isoformat()})"
         rows = self.rows("transactions", token, {
-            "select": "id,occurred_at,amount,currency,category_id,counterparty",
+            **period,
+            "select": "id,occurred_at,amount,currency,category_id,counterparty,transaction_type",
             "user_id": f"eq.{owner}",
-            "transaction_type": "eq.expense",
+            "transaction_type": "in.(expense,refund)" if include_refunds else "eq.expense",
             "verification_status": "eq.verified",
             "processing_status": "eq.processed",
             "currency": "eq.THB",
@@ -62,7 +77,8 @@ class SupabaseReader:
         transactions = [
             Transaction(datetime.fromisoformat(row["occurred_at"]),
                         categories.get(row["category_id"], "Uncategorized"),
-                        row["counterparty"] or "", Decimal(str(row["amount"])), row["currency"])
+                        row["counterparty"] or "", Decimal(str(row["amount"])), row["currency"],
+                        row["transaction_type"] if include_refunds else "expense")
             for row in rows
         ]
         names = set(categories.values()) | {transaction.category for transaction in transactions}
