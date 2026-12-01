@@ -1,48 +1,126 @@
 # Money Insight Bot
 
-Money Insight Bot records real THB expenses from Discord and presents owner-scoped spending analytics in Streamlit. Discord events enter MongoDB Atlas, Python promotes them through a restricted PostgreSQL function, and the dashboard reads Supabase through the signed-in user's Auth session and RLS.
+ระบบบันทึกและวิเคราะห์พฤติกรรมการใช้จ่ายผ่าน Discord สำหรับโครงงานระดับปริญญาโท ผู้ใช้บันทึกค่าใช้จ่ายผ่านคำสั่ง `/expense` และติดตามยอดใช้จ่ายผ่านแดชบอร์ด Streamlit พร้อมรายงานสรุปรายเดือนทาง Discord แบบส่วนตัว
 
-## Operational status
+## ข้อมูลกลุ่มและสมาชิก
 
-| Component | Status |
+| รายการ | ข้อมูล |
 |---|---|
-| Atlas database | Authenticated TLS access verified on the existing Free/M0 cluster. The Production queue was created and its validator and indexes verified. The existing three collections passed backup and isolated restore. The dedicated runtime account passed read-only TLS, privilege and index verification. |
-| Supabase PostgreSQL | Production PostgreSQL 17.12 authentication, read-only access and application backup and isolated restore passed. Migrations 03/04 passed deployment verification. The restricted runtime login passed TLS, role switching and direct-access denial checks. |
-| Discord ingestion | Implemented for one allowlisted Discord owner, application and guild. An isolated TEST owner submitted one real expense. Atlas, ETL, PostgreSQL ledger and transaction verification passed, including same-key replay. The independent read-only reconciliation passed, including zero pending TEST events and the unchanged MAIN baseline. The bot and recovery are stopped, with writes disabled. |
-| Streamlit | Production Auth and owner-scoped PostgREST reads work. The live TEST screen is pending access to the mapped TEST Auth account. The last live sign-in resolved to a different owner. |
+| ชื่อกลุ่ม | [ชื่อกลุ่ม] |
+| รายวิชา | [รหัสและชื่อรายวิชา] |
+| หลักสูตรและสถาบัน | [ชื่อหลักสูตร] · [ชื่อสถาบัน] |
+| ภาคการศึกษาและปีการศึกษา | [ภาคการศึกษา] · [ปีการศึกษา] |
+| อาจารย์ผู้สอนหรืออาจารย์ที่ปรึกษา | [ชื่อและตำแหน่ง] |
 
-The Production entry points do not fall back to local or generated transaction data. Keep writes disabled while the rollout gates are pending. Each bot process uses one owner. The proposed one-expense smoke test requires a dedicated owner configuration and explicit approval. [Cloud smoke test](docs/production_cloud_smoke_test.md) [Production readiness runbook](docs/production_readiness.md)
+| ลำดับ | ชื่อ–นามสกุล | รหัสนักศึกษา |
+|---|---|---|
+| [ลำดับ] | [ชื่อ–นามสกุลสมาชิก] | [รหัสนักศึกษา] |
 
-## Install and run
+## ที่มาและความสำคัญ
 
-Install with Python 3.13 in a virtual environment. Configure the Production values from `.env.example` in private storage. The Discord bot and dashboard are separate processes. Run preflight before starting ingestion. Keep the dashboard bound to loopback and use the user's own Supabase Auth credentials.
+การบันทึกค่าใช้จ่ายอย่างสม่ำเสมอช่วยให้เห็นว่ารายจ่ายกระจุกอยู่ในหมวดใดและเปลี่ยนแปลงอย่างไร การกระจายข้อมูลไว้หลายแหล่งทำให้รวบรวมยอดย้อนหลังได้ยาก โครงการนี้ใช้ Discord เป็นช่องทางบันทึก และนำข้อมูลที่ตรวจสอบแล้วมาสรุปบนแดชบอร์ดและในรายงานส่วนตัว โดยแยกสิทธิ์การเข้าถึงตามเจ้าของข้อมูล
 
-```powershell
-python -m pip install -r requirements.txt
-python -m services.mvp_cli preflight
-# Start ingestion only after separate write approval: python -m discord_bot.bot
-python -m streamlit run dashboard/app.py
+## วัตถุประสงค์
+
+- พัฒนาช่องทางบันทึกค่าใช้จ่ายผ่าน Discord และจัดเก็บรายการในฐานข้อมูลที่ตรวจสอบย้อนหลังได้
+- ออกแบบการส่งข้อมูลจาก MongoDB Atlas ไปยัง PostgreSQL ให้รองรับการลองใหม่โดยไม่สร้างรายการซ้ำ
+- แสดงยอดใช้จ่าย แนวโน้ม และหมวดหมู่บนแดชบอร์ด โดยคำนวณตามวันปฏิทินของประเทศไทยและแยกยอดคืนเงิน
+- ส่งสรุปเดือนก่อนหน้าไปยังบัญชี Discord ที่ผูกกับเจ้าของข้อมูลผ่านข้อความส่วนตัว
+
+## ขอบเขตโครงการ
+
+- เส้นทาง Production ที่ทดสอบรับค่าใช้จ่ายสกุลเงินบาทจาก Discord โดยกำหนดแอป เซิร์ฟเวอร์ และผู้ใช้ที่อนุญาตไว้ล่วงหน้า หนึ่งโปรเซสของบอทรองรับการตั้งค่าเจ้าของหนึ่งราย
+- แดชบอร์ดและรายงานใช้ข้อมูลที่ประมวลผลแล้วและผ่านการยืนยัน ยอดสุทธิหักเงินคืนตามวันที่บันทึกเงินคืนในเขตเวลา `Asia/Bangkok` รายการโอน เงินออม และการเติมเงินไม่รวมในยอดใช้จ่าย
+- งานส่งรายงานรายเดือนบน Windows ตั้งค่าสำหรับบัญชี TEST ที่ได้รับอนุญาต เส้นทาง Production ที่อธิบายในเอกสารนี้รับข้อมูลจากคำสั่ง Discord โดยตรง
+- ขอบเขตการทดสอบนี้ไม่ครอบคลุมการให้บริการหลายเจ้าของพร้อมกันหรือการทำงานต่อเนื่องตลอด 24 ชั่วโมง
+
+## ฟังก์ชันหลัก
+
+| ฟังก์ชัน | รายละเอียด |
+|---|---|
+| บันทึกค่าใช้จ่าย | `/expense` รับจำนวนเงินและหมวดหมู่ ตรวจรูปแบบข้อมูลและสิทธิ์ก่อนรับเหตุการณ์เข้าคิว |
+| ป้องกันรายการซ้ำและกู้คืน | ใช้รหัสแอปและรหัส Discord interaction เป็นกุญแจของเหตุการณ์ และบันทึกประวัติการประมวลผลซ้ำใน PostgreSQL |
+| ดูภาพรวมค่าใช้จ่าย | กรองตามปี เดือน ช่วงวันที่ และหมวดหมู่ ดูยอดก่อนคืนเงิน ยอดคืนเงิน และยอดสุทธิ |
+| สำรวจพฤติกรรมการใช้จ่าย | ดูแนวโน้มรายวัน เปรียบเทียบรายเดือน วิเคราะห์หมวดค่าใช้จ่าย และค้นหาประวัติรายการ |
+| รับรายงานส่วนตัว | สรุปเดือนปฏิทินก่อนหน้าและส่งผ่าน Discord DM หลังตรวจการผูกบัญชี ใช้ประวัติ DM และบันทึกการจองส่งเพื่อป้องกันการส่งซ้ำ |
+
+## เทคโนโลยีที่ใช้
+
+| เทคโนโลยี | บทบาท |
+|---|---|
+| Python 3.13 และ discord.py | รับคำสั่ง Discord ประมวลผลข้อมูล ตรวจสิทธิ์ และส่งรายงานส่วนตัว |
+| MongoDB Atlas Free/M0 | จัดเก็บคิวเหตุการณ์จาก Discord พร้อมสถานะการประมวลผล การลองใหม่ และระยะเวลาการเก็บรักษา |
+| Supabase PostgreSQL 17 | จัดเก็บรายการที่ตรวจสอบแล้วและบันทึกป้องกันการประมวลผลซ้ำ |
+| Supabase Auth, PostgREST และ Row Level Security (RLS) | ยืนยันตัวตนและจำกัดการอ่านข้อมูลตามเจ้าของ |
+| Streamlit และ Plotly | แสดงแดชบอร์ด ตัวกรอง ตาราง และกราฟ |
+| PowerShell, Windows Task Scheduler และ DPAPI | เรียกงานรายงานตามเวลาและปกป้องข้อมูลรับรองด้วยบัญชี Windows ที่ใช้งาน |
+| SQLite | จัดเก็บบันทึกการจองส่งรายงานตามเจ้าของและเดือนบนเครื่องที่รันงาน |
+
+## สถาปัตยกรรมระบบ
+
+```mermaid
+flowchart LR
+    U["ผู้ใช้ที่ได้รับอนุญาต"] -->|"คำสั่ง /expense"| D["Discord Bot"]
+    D -->|"บันทึกเหตุการณ์"| M["MongoDB Atlas · คิวเหตุการณ์"]
+    M -->|"อ่านเหตุการณ์เพื่อประมวลผล"| E["Python ETL"]
+    E -->|"ยืนยันผลเมื่อบันทึกสำเร็จ"| M
+    E -->|"ฟังก์ชันเขียนที่จำกัดสิทธิ์"| P["Supabase PostgreSQL · รายการและบันทึกป้องกันซ้ำ"]
+    U -->|"ลงชื่อเข้าใช้"| S["Streamlit"]
+    S -->|"อ่านผ่าน Supabase Auth และ RLS"| P
+    T["Windows Task Scheduler"] -->|"วันที่ 1 เวลา 09:00 น."| R["Python · รายงานรายเดือน"]
+    V["Windows DPAPI"] -->|"ข้อมูลรับรองของบัญชีที่ได้รับอนุญาต"| R
+    R -->|"อ่านเดือนก่อนหน้าตามสิทธิ์เจ้าของ"| P
+    R -->|"จองการส่งตามเจ้าของและเดือน"| L["SQLite · บันทึกการส่ง"]
+    R -->|"Discord DM ส่วนตัว"| U
 ```
 
-Stop each process with Ctrl+C in its terminal. After writes are authorized, the bot checks the queue every five minutes in bounded batches. Use `python -m services.mvp_cli recover` for an operator-triggered retry after reviewing outstanding work. Recovery logs report counts and status without transaction details. The recovery loop is enabled only when writes are authorized. With writes disabled, stop any running bot process to ensure it cannot continue using older settings. The dashboard shows Bangkok date and category filters, Plotly charts, and searchable expenses. [Dashboard guide](docs/DASHBOARD.md)
+## ขั้นตอนการทำงาน
 
-The Production dashboard uses verified, processed THB expenses and refunds. Net reports use the refund's Bangkok booking date. Category charts use gross expenses, with refunds listed separately. The Windows daily report runner checks the owner and private recipient binding. Live delivery and an observed 23:59 trigger remain release gates. [Operations and verification](docs/production_operations.md)
+1. ผู้ใช้ที่ได้รับอนุญาตส่ง `/expense` บอทตรวจจำนวนเงิน หมวดหมู่ และการผูกบัญชี จากนั้นบันทึกเหตุการณ์ในคิว Atlas เมื่อเปิดสิทธิ์เขียนสำหรับงานที่ได้รับอนุมัติ
+2. Python ETL แปลงเหตุการณ์เป็นรายการที่มีโครงสร้างและเรียกฟังก์ชัน PostgreSQL ที่จำกัดสิทธิ์ ฐานข้อมูลบันทึกรายการและกุญแจป้องกันการประมวลผลซ้ำในธุรกรรมเดียวกัน
+3. เมื่อ PostgreSQL ยืนยันการบันทึก ระบบปรับสถานะเหตุการณ์ใน Atlas หากยังยืนยันผลไม่ได้ เหตุการณ์จะคงอยู่ในคิวเพื่อให้ตรวจสอบและลองใหม่ตามขอบเขตที่อนุญาต
+4. ผู้ใช้ลงชื่อเข้า Streamlit ด้วย Supabase Auth และเลือกช่วงวันที่หรือหมวดหมู่ ระบบจึงอ่านและคำนวณเฉพาะข้อมูลที่บัญชีนั้นมีสิทธิ์เห็น
+5. วันที่ 1 เวลา 09:00 น. ตามเวลา Bangkok งานรายเดือนคำนวณยอดของเดือนปฏิทินก่อนหน้า ตรวจผู้รับและประวัติการส่ง แล้วส่งข้อความส่วนตัวเมื่อผ่านเงื่อนไข
 
-Run offline regression tests with `python -B -m unittest discover -s tests`. Integration fixtures remain available for an isolated TEST environment. [TEST setup](docs/supabase_test_deployment.md)
+## ตัวอย่างการใช้งาน
 
-## Production deployment sequence
+- **บันทึก:** เลือกคำสั่ง `/expense` ใน Discord แล้วกรอกจำนวนเงินและหมวดค่าใช้จ่าย ตัวอย่างนี้อธิบายขั้นตอนการใช้คำสั่ง งาน Production ต้องเปิดสิทธิ์เขียนก่อนจึงจะบันทึกได้
+- **วิเคราะห์:** เปิดหน้า Overview ใน Streamlit เลือกเดือนและหมวดอาหารเพื่อดูยอดสุทธิและแนวโน้มรายวัน แล้วเปิดหน้า Transaction History เพื่อดูรายการที่เกี่ยวข้อง
+- **อ่านรายงาน:** รายงานที่ส่งในวันที่ 1 สรุปเดือนปฏิทินก่อนหน้า เช่น รายงานรอบเดือนมกราคมสรุปข้อมูลเดือนธันวาคม
 
-1. Keep `SPENDING_PROD_WRITES_ENABLED=disabled`. Obtain the official Production API URL, Session Pooler hostname and CA from the approved Supabase project. The validator pins the reviewed project and pooler. Configure the absolute CA path. The PostgreSQL client enforces `verify-full`.
-2. Review the existing baseline against `database/supabase/01_schema.sql` and `02_row_level_security.sql`. Rehearse migrations in a disposable PostgreSQL 17 cluster with synthetic Auth fixtures. Apply migration 03 only after operator approval and run `tests/database/check_discord_slash_deployment.sql` before migrating further. Migration 04 is **Production-only**. It adds the private replay ledger and wrapper and removes the writer's direct access to the older promotion routine. Keep TEST on migration 03. Rehearse the Production wrapper with `tests/database/test_production_discord_replay.sql` in the disposable cluster.
-3. Provision `spending_discord_bot_prod` as `LOGIN NOINHERIT`, with database CONNECT as needed and membership in `spending_discord_expense_writer` using `ADMIN FALSE, INHERIT FALSE, SET TRUE`. Verify the login cannot access app tables, assume the definer role or call the underlying migration 03 function. Keep privileged credentials out of the bot and dashboard.
-4. Provision the approved Discord actor's link to a Supabase Auth user and at least one owned category. Configure the Auth UUID and category IDs privately. The SQL wrapper locks the actor link and checks it against the expected owner. Drain pending events and review account links before changing the configured owner. Sign in to the dashboard with the user's own Supabase Auth credentials.
-5. Provision the separate Atlas collection `spending_behavior.production_discord_events` with its default unique `_id` index, a non-sparse non-partial compound index on `{owner: 1, status: 1, retry_after: 1, _id: 1}`, and a TTL index on `{expires_at: 1}` with `expireAfterSeconds: 0`. Restrict the runtime Atlas user to collection-scoped find, insert, update and listIndexes. Atlas TTL deletion is asynchronous. Keep raw receipt processing outside this path.
-6. Run `python -m services.mvp_cli preflight` in Production mode. It checks the PostgreSQL runtime identity and writer permissions and reads Atlas index metadata. Verify RLS with two synthetic Auth identities on an isolated system before enabling a live write. Enable the write gate only after approval, then verify one authorized synthetic expense across Discord, Atlas, Supabase and Streamlit.
+## การทดสอบและผลลัพธ์
 
-## Idempotency and recovery
+| การตรวจสอบ | ผลที่ยืนยัน |
+|---|---|
+| Discord → MongoDB Atlas → Python ETL → Supabase | ผ่านการทดสอบเส้นทางจริงด้วยบัญชี TEST รวมถึงการประมวลผลซ้ำด้วยกุญแจเดิมโดยไม่สร้างรายการเพิ่ม |
+| การแยกข้อมูลของ MAIN และ TEST | ผ่านการตรวจ Auth และ RLS สองทิศทางด้วยบัญชีที่แยกกัน |
+| Streamlit Dashboard | ผ่านการตรวจบนระบบจริงด้วยบัญชี TEST ที่ตรงกับการผูกเจ้าของข้อมูล |
+| การคำนวณและความถูกต้องของเงินคืน | ผ่านชุดทดสอบที่เกี่ยวข้อง รวมถึงขอบวันตามเวลา Bangkok และการคำนวณยอดสุทธิ |
+| รายงานรายเดือนผ่าน Discord DM | Discord API ยืนยันการส่งรายงานทดสอบไปยังบัญชี TEST ที่ตรวจสอบแล้ว |
+| การเรียกงานจาก Windows Task Scheduler | ผ่านการทดสอบด้วย trigger ครั้งเดียวและยืนยันการส่งข้อความทดสอบหนึ่งข้อความผ่าน Discord API |
+| งานรายเดือนแบบประจำ | เปิดใช้งานและตรวจการตั้งค่าแล้ว รอบแรกตามกำหนดคือ 1 มกราคม 2027 เวลา 09:00 น. Asia/Bangkok การส่งจาก trigger รายเดือนรอบแรกยังรอตรวจยืนยัน |
+| งานรายวันเวลา 23:59 น. และบริการต่อเนื่อง | ยังไม่มีผลยืนยันการส่งจาก trigger รายวันบนระบบจริง การทำงานของบริการบน Windows ขึ้นกับความพร้อมของเครื่อง |
 
-Atlas uses Discord application and interaction IDs as the event key. SQL uses the same pair as a private replay key and commits its ledger record alongside the structured row. Identical retries return the same transaction ID. Conflicting payloads or an owner mismatch are rejected. The ledger survives deletion of the structured row, so replay cannot recreate it. The ledger keeps the event IDs, a payload digest and a transaction UUID.
+รายละเอียดการทดสอบเพิ่มเติมอยู่ใน [เอกสารการทดสอบระบบบนคลาวด์](docs/production_cloud_smoke_test.md) และ [คู่มือปฏิบัติการ](docs/production_operations.md)
 
-If SQL fails, or its commit cannot be confirmed, the Atlas event remains pending. Once writes are authorized, `python -m services.mvp_cli recover` processes a bounded batch and backs off failed events. It can reconcile a prior successful SQL commit if acknowledgment to Atlas failed. New ingress accepts events up to one day old. Uncommitted SQL events expire after seven days. Atlas retains raw events for at most the configured TTL window, plus any TTL processing delay. The work queue needs monitoring before wider rollout.
+## การติดตั้งและใช้งาน
 
-Use the existing Free tiers within verified storage, transfer and connection quotas. A wider rollout requires a separate review of capacity, uptime, account isolation and cost.
+1. ใช้ Python 3.13 สร้าง virtual environment และติดตั้งไลบรารีจาก [requirements.txt](requirements.txt)
+2. ใช้ [.env.example](.env.example) เป็นรายการอ้างอิงการตั้งค่า จัดเก็บค่าจริงในที่เก็บส่วนตัวตาม [คู่มือปฏิบัติการ](docs/production_operations.md)
+3. เปิดแดชบอร์ดจากราก repository ด้วย `python -m streamlit run dashboard/app.py` แล้วลงชื่อเข้าใช้ด้วยบัญชี Supabase ที่ได้รับอนุญาต ดูวิธีใช้ตัวกรองและหน้ารายงานใน [คู่มือแดชบอร์ด](docs/DASHBOARD.md)
+
+ขั้นตอนตรวจการเชื่อมต่อ เปิดบอท จัดการคิว ตั้งงานรายงาน สำรองข้อมูล และปิดบริการอยู่ใน [คู่มือปฏิบัติการ](docs/production_operations.md)
+
+## ความปลอดภัยและข้อจำกัด
+
+- ควบคุมสิทธิ์ตามเจ้าของข้อมูลด้วย Supabase Auth และ RLS จำกัดสิทธิ์ของบัญชีฐานข้อมูลสำหรับเขียนรายการ และตรวจการผูกบัญชี Discord ก่อนรับรายการหรือส่งรายงาน
+- ตรวจสอบ TLS สำหรับการเชื่อมต่อฐานข้อมูลและเก็บข้อมูลรับรองในตัวแปรสภาพแวดล้อมหรือที่เก็บที่เข้ารหัส เช่น DPAPI ไม่เก็บค่าเหล่านี้หรือหลักฐานส่วนตัวไว้ใน Git
+- แดชบอร์ด Production เปิดรับการเชื่อมต่อจากเครื่องเดียวกันผ่าน loopback รายงานส่งผ่าน DM ส่วนตัว และการเปิดเขียนข้อมูล Production ต้องได้รับอนุญาต ปัจจุบันปิดสิทธิ์เขียนและหยุดบอทรับรายการกับงานกู้คืนแล้ว
+- งานรายเดือนต้องอาศัย Windows ที่เปิดอยู่ ออนไลน์ และมีบัญชีเจ้าของ DPAPI ลงชื่อเข้าใช้ขณะถึงเวลานัด หากพลาดช่วงเวลา งานจะไม่ส่งชดเชยโดยอัตโนมัติ
+- การใช้งานอาศัยโควตาของแผนฟรี ควรติดตามพื้นที่จัดเก็บ ปริมาณการรับส่งข้อมูล และการเชื่อมต่อ ดูรายละเอียดใน [คู่มือปฏิบัติการ](docs/production_operations.md)
+
+## แนวทางพัฒนาในอนาคต
+
+- เพิ่มการติดตามสถานะคิวและการแจ้งเตือนเมื่อรายงานส่งไม่สำเร็จ โดยเก็บเฉพาะข้อมูลที่จำเป็นต่อการตรวจสอบ
+- ประเมินโครงสร้างสำหรับรองรับหลายเจ้าของ พร้อมทดสอบการแยกข้อมูลและการส่งรายงานภายใต้การใช้งานพร้อมกัน
+- ประเมินการนำบอทและงานรายงานไปรันบนโฮสต์ที่ทำงานต่อเนื่อง โดยเปรียบเทียบค่าใช้จ่าย การจัดการข้อมูลรับรอง และระยะเวลาการกู้คืนบริการ
