@@ -256,4 +256,21 @@ Money Insight Bot เป็นระบบที่ช่วยบันทึ�
 5. **ปรับปรุงระบบให้ใช้งานง่ายยิ่งขึ้น**  
    นำผลการทดลองใช้งานและข้อเสนอแนะจากผู้ใช้มาปรับปรุง Dashboard การบันทึกค่าใช้จ่าย และการแสดงผลให้เข้าใจง่ายและสะดวกมากขึ้น
 
+## การติดตั้งและใช้งาน
 
+เริ่มจากโหมด **Demo บน Windows** เพื่อทดลองบอท Discord, OCR ในเครื่อง, Streamlit Dashboard และ PDF ด้วยข้อมูลจำลอง คู่มือนี้แยกเส้นทางที่ติดตั้งได้เองออกจากเส้นทาง Production ที่ต้องใช้การตั้งค่าและสิทธิ์ของผู้ดูแลโครงการ
+
+| บท | คู่มือ |
+| --- | --- |
+| 01 | [เตรียม Windows, Python, Git และ VS Code](docs/manual/01-prerequisites.md) |
+| 02 | [ดาวน์โหลดโค้ดและติดตั้งไลบรารี Python](docs/manual/02-download-and-python.md) |
+| 03 | [สร้างบอท Discord และทดสอบคำสั่ง](docs/manual/03-discord-bot.md) |
+| 04 | [เตรียม MongoDB Atlas](docs/manual/04-mongodb-atlas.md) |
+| 05 | [เตรียม Supabase PostgreSQL และตรวจ RLS](docs/manual/05-supabase.md) |
+| 06 | [ตั้งค่า .env และจัดการความลับด้วย Windows DPAPI](docs/manual/06-credentials.md) |
+| 07 | [รันบอท ตรวจสลิป และเข้าใจกระบวนการ ETL](docs/manual/07-run-discord-etl.md) |
+| 08 | [เปิดและใช้งาน Streamlit Dashboard](docs/manual/08-streamlit.md) |
+| 09 | [ระบบรายงานอัตโนมัติด้วย n8n และ Windows Task Scheduler](docs/manual/09-automation.md) |
+| 10 | [ทดสอบทั้งระบบด้วยข้อมูลจำลอง](docs/manual/10-end-to-end-test.md) |
+| 11 | [แก้ปัญหาที่พบบ่อย](docs/manual/11-troubleshooting.md) |
+| 12 | [บำรุงรักษา สำรอง และกู้คืน](docs/manual/12-maintenance.md) |
