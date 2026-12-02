@@ -1,0 +1,74 @@
+{
+  "id": "MainPdfAuto2026",
+  "name": "Money Insight - MAIN monthly PDF automatic",
+  "nodes": [
+    {
+      "id": "8708a896-f3e8-4923-9b79-2a5eceaf4092",
+      "name": "Monthly at 09:00 Bangkok",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 0 9 1 * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f981c142-0a2b-4c53-a356-bfee16adda72",
+      "name": "Send previous month to Discord",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        0
+      ],
+      "retryOnFail": false,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MONEY_INSIGHT_N8N_TRIAL_URL + '/scheduled' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.MONEY_INSIGHT_N8N_TRIAL_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Monthly at 09:00 Bangkok": {
+      "main": [
+        [
+          {
+            "node": "Send previous month to Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "Asia/Bangkok",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "active": false
+}

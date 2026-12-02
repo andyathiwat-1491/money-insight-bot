@@ -1,10 +1,20 @@
 """Validate amounts and descriptions for expense previews."""
 
 import re
+from datetime import date
 from decimal import Decimal
 
 MAX_AMOUNT = Decimal("999999999.99")
 MAX_DESCRIPTION_LENGTH = 200
+
+
+def parse_expense_date(day: int, month: int, year: int, today: date) -> date:
+    if year >= 2400:
+        year -= 543
+    booked_day = date(year, month, day)
+    if booked_day > today:
+        raise ValueError("Expense date cannot be in the future.")
+    return booked_day
 
 
 def parse_expense_amount(value: str) -> Decimal:

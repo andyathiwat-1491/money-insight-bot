@@ -26,6 +26,8 @@ LOGIN = "spending_discord_bot_prod"
 WRITER = "spending_discord_expense_writer"
 PROMOTE = "spending_private.promote_production_discord_expense"
 SIGNATURE = f"{PROMOTE}(text,text,text,timestamptz,numeric,uuid,uuid,text)"
+BOOKED_DATE_MIGRATION_MARKER = "Expired Discord interaction for booked expense."
+DISCORD_EPOCH_MS = 1420070400000
 
 
 def writer_function_oids(connection) -> tuple[int, int]:
@@ -118,6 +120,7 @@ class ProductionStore:
         if gate not in ("disabled", "verified"):
             raise StoreError("Invalid SPENDING_PROD_WRITES_ENABLED.")
         self.writes = gate == "verified"
+        self.supports_dated_expenses = False
         self.smoke_only = settings.get("SPENDING_PROD_SMOKE_ONLY", "0") == "1"
         if self.smoke_only and set(self.categories) != {"food"}:
             raise StoreError("Production smoke mode requires only the verified Food category.")
@@ -202,6 +205,10 @@ class ProductionStore:
                 """, (SIGNATURE,)).fetchone()
             if secure is not True:
                 raise StoreError("Production replay function security checks failed.")
+            self.supports_dated_expenses, = connection.execute(
+                "SELECT strpos(pg_get_functiondef(to_regprocedure(%s)), %s) > 0",
+                (SIGNATURE, BOOKED_DATE_MIGRATION_MARKER),
+            ).fetchone()
         with self.mongo() as client:
             client.admin.command("ping")
             verify_runtime(client[DATABASE])
@@ -213,14 +220,19 @@ class ProductionStore:
         if expense.actor != self.actor or expense.application != self.application:
             raise StoreError("Discord event is outside the Production scope.")
         now = datetime.now(timezone.utc)
-        if (expense.occurred_at.utcoffset() is None
-                or not now - timedelta(days=1) <= expense.occurred_at <= now + timedelta(minutes=2)):
+        if not 0 < expense.interaction < 2**64:
+            raise StoreError("Invalid Discord interaction ID.")
+        if expense.occurred_at.utcoffset() is None or expense.occurred_at > now + timedelta(minutes=2):
             raise StoreError("Discord event is outside the acceptance window.")
+        if expense.occurred_at < now - timedelta(days=1):
+            if not self.supports_dated_expenses:
+                raise StoreError("ระบบยังไม่เปิดให้กรอกวันที่ย้อนหลังเกิน 24 ชั่วโมง")
+            received = datetime.fromtimestamp(((expense.interaction >> 22) + DISCORD_EPOCH_MS) / 1000, timezone.utc)
+            if not now - timedelta(days=1) <= received <= now + timedelta(minutes=2):
+                raise StoreError("Discord event is outside the acceptance window.")
         category = self.categories.get(expense.category.strip().casefold())
         if not category:
             raise StoreError("Select a configured Production category.")
-        if not 0 < expense.interaction < 2**64:
-            raise StoreError("Invalid Discord interaction ID.")
         return {
             "_id": f"{expense.application}:{expense.interaction}", "owner": self.owner,
             "actor": str(expense.actor), "application": str(expense.application),

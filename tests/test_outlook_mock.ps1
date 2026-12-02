@@ -16,7 +16,10 @@ function Assert-Throws([scriptblock]$Action, [string]$Pattern) {
 
 $testFolder = Join-Path $env:TEMP ("outlook-mock-" + [guid]::NewGuid())
 $report = { [pscustomobject]@{ month = '2024-02'; subject = 'Money Insight | February 2024'; html = '<!doctype html><p>Test</p>' } }
-$address = 'money-insight-synthetic-fixture-729be841-1@hotmail.com'
+function New-SyntheticAddress([int]$Number, [string]$Domain) {
+    return 'outlook-test-{0:00}@{1}' -f $Number, $Domain
+}
+$address = $(New-SyntheticAddress 1 'hotmail.com')
 $script:counts = @{ Save = 0; Claim = $false; Existing = $false; SendingAccount = $null; SaveFailure = $false }
 $script:entry = [pscustomobject]@{ Type = 'SMTP'; Address = $address }
 $script:recipient = [pscustomobject]@{ AddressEntry = $script:entry; Resolved = $true; Type = 1 }
@@ -57,7 +60,7 @@ $deliveryStore | Add-Member ScriptMethod GetDefaultFolder {
     $script:drafts
 }
 $account = [pscustomobject]@{ SmtpAddress = $address; DeliveryStore = $deliveryStore }
-$otherAccount = [pscustomobject]@{ SmtpAddress = 'university@example.invalid' }
+$otherAccount = [pscustomobject]@{ SmtpAddress = $(New-SyntheticAddress 2 'example.edu') }
 $otherAccount | Add-Member ScriptProperty DeliveryStore { throw 'Wrong account store accessed.' }
 $session = [pscustomobject]@{ Accounts = @($otherAccount, $account); SavedFault = '' }
 $session | Add-Member ScriptMethod GetItemFromID {
@@ -67,9 +70,9 @@ $session | Add-Member ScriptMethod GetItemFromID {
         'folder' { $script:message.Parent = [pscustomobject]@{ StoreID = $storeId; EntryID = 'wrong-folder' } }
         'store' { $script:message.Parent = [pscustomobject]@{ StoreID = 'wrong-store'; EntryID = 'synthetic-drafts' } }
         'subject' { $script:message.Subject = 'wrong-subject' }
-        'recipient' { $script:entry.Address = 'money-insight-synthetic-fixture-729be841-2@hotmail.com' }
+        'recipient' { $script:entry.Address = $(New-SyntheticAddress 3 'hotmail.com') }
         'sent' { $script:message.Sent = $true }
-        'account' { $script:counts.SendingAccount = [pscustomobject]@{ SmtpAddress = 'other@example.invalid' } }
+        'account' { $script:counts.SendingAccount = [pscustomobject]@{ SmtpAddress = $(New-SyntheticAddress 4 'example.edu') } }
     }
     $script:message
 }
@@ -108,10 +111,10 @@ try {
     $session.Accounts = @($account, $account)
     Assert-Throws { Invoke-MonthlyOutlookReport @parameters } '*Exactly one pinned*'
     $session.Accounts = @($otherAccount, $account)
-    $parameters.Address = 'synthetic@example.invalid'
+    $parameters.Address = $(New-SyntheticAddress 5 'example.edu')
     Assert-Throws { Invoke-MonthlyOutlookReport @parameters } '*single personal hotmail.com address*'
-    $parameters.Address = 'money-insight-synthetic-fixture-729be841-1@hotmail.com'
-    $script:entry.Address = 'money-insight-synthetic-fixture-729be841-2@hotmail.com'
+    $parameters.Address = $(New-SyntheticAddress 6 'hotmail.com')
+    $script:entry.Address = $(New-SyntheticAddress 3 'hotmail.com')
     Assert-Throws { Invoke-MonthlyOutlookReport @parameters } '*Verify recipient SMTP address*'
     $script:entry.Address = $address
     $script:drafts.StoreID = 'wrong-store'
@@ -125,7 +128,7 @@ try {
         $script:counts.Claim = $true
         return $true
     }
-    $script:counts.SendingAccount = [pscustomobject]@{ SmtpAddress = 'other@example.invalid' }
+    $script:counts.SendingAccount = [pscustomobject]@{ SmtpAddress = $(New-SyntheticAddress 4 'example.edu') }
     Assert-Throws { Invoke-MonthlyOutlookReport @parameters } '*Check draft sending account*'
     Assert-That (-not $script:counts.Claim -and $script:counts.Save -eq 0) 'Wrong sending account reached Save.'
     $script:counts.SendingAccount = $null
@@ -162,10 +165,10 @@ try {
     $parameters.Address = $address
     $script:counts.SendingAccount = $account
     Assert-That ((Get-OutlookSendingAccountStatus $script:message $address) -eq 'Hotmail') 'Matching sender not recognized.'
-    $headers = "From: Test <money-insight-synthetic-fixture-729be841-1@hotmail.com>`r`nTo:`r`n Test <money-insight-synthetic-fixture-729be841-1@hotmail.com>`r`nReceived: synthetic"
+    $headers = "From: Test <$(New-SyntheticAddress 1 'hotmail.com')>`r`nTo:`r`n Test <$(New-SyntheticAddress 1 'hotmail.com')>`r`nReceived: synthetic"
     Assert-That ((Get-HeaderIdentity $headers 'From' $address) -eq 'Hotmail') 'Header sender not recognized.'
     Assert-That ((Get-HeaderIdentity $headers 'To' $address) -eq 'Hotmail') 'Folded header recipient not recognized.'
-    Assert-That ((Get-HeaderIdentity $headers 'From' 'money-insight-synthetic-fixture-729be841-2@hotmail.com') -eq 'Different') 'Header sender mismatch not recognized.'
+    Assert-That ((Get-HeaderIdentity $headers 'From' $(New-SyntheticAddress 3 'hotmail.com')) -eq 'Different') 'Header sender mismatch not recognized.'
     Assert-That ((Get-HeaderIdentity '' 'To' $address) -eq 'Unavailable') 'Missing headers not recognized.'
     $script:comparisonItem = [pscustomobject]@{
         Class = 43; Subject = 'Synthetic report'; EntryID = 'synthetic-entry'; Sent = $true

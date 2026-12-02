@@ -1,4 +1,4 @@
-"""Private Discord receipt preview and confirmation controls."""
+﻿"""Private Discord receipt preview and confirmation controls."""
 
 import asyncio
 from collections import deque
@@ -31,18 +31,26 @@ class ReceiptSource:
 
 
 class ReceiptUpload(discord.ui.Modal, title="อัปโหลดใบเสร็จ"):
-    def __init__(self, submit: Callable[[discord.Interaction, list[discord.Attachment]], Awaitable[None]]) -> None:
+    def __init__(self, submit: Callable[[discord.Interaction, list[discord.Attachment]], Awaitable[None]],
+                 *, single: bool = False) -> None:
         super().__init__(timeout=300)
         self.submit = submit
-        self.files = discord.ui.FileUpload(min_values=1, max_values=MAX_BATCH_IMAGES, required=True)
-        self.add_item(discord.ui.Label(text="เลือกรูปใบเสร็จ 1–10 รูป (PNG หรือ JPEG)", component=self.files))
+        self.files = discord.ui.FileUpload(min_values=1, max_values=1 if single else MAX_BATCH_IMAGES, required=True)
+        label = "รูปใบเสร็จ 1 รูป (PNG หรือ JPEG)" if single else "รูปใบเสร็จ (PNG หรือ JPEG รวมไม่เกิน 10 รูป)"
+        self.add_item(discord.ui.Label(text=label, component=self.files))
+        self.additional_files = []
+        for number in range(1, 1 if single else 5):
+            upload = discord.ui.FileUpload(min_values=0, max_values=1, required=False)
+            self.additional_files.append(upload)
+            self.add_item(discord.ui.Label(text=f"แนบเพิ่มทีละรูป ({number}/4)", component=upload))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if self.is_finished():
             await interaction.response.send_message("หน้าต่างอัปโหลดหมดอายุแล้ว", ephemeral=True)
             return
         self.stop()
-        await self.submit(interaction, self.files.values)
+        images = [image for upload in (self.files, *self.additional_files) for image in upload.values]
+        await self.submit(interaction, images)
 
 
 @dataclass

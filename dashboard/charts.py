@@ -9,9 +9,11 @@ from services.spending import EXPENSE_CATEGORIES, ZERO, SpendingSummary
 
 PURPLE = "#724ae0"
 COLORS = dict(zip(EXPENSE_CATEGORIES, (
-    PURPLE, "#3e71e8", "#17a69a", "#ef8657", "#d9589c",
-    "#5764ad", "#24a5d6", "#8c61a8", "#bb7664", "#8a97b8",
+    "#c36413", "#235ccd", "#238347", "#bb3675", "#0084ad",
+    "#6d42c1", "#b84038", "#00846f", "#aa7600", "#59677e",
 ), strict=True))
+COLORS.update({"ค่าอินเทอร์เน็ต": "#b84038", "ค่าสินค้าทั่วไป": "#aa7600"})
+EXTRA_CATEGORY_COLORS = ("#235ccd", "#bd3678", "#34853f", "#693c8c", "#9b563a", "#466d19")
 
 
 def _style(figure: go.Figure, height: int = 295) -> go.Figure:
@@ -59,7 +61,20 @@ def category_chart(totals: dict[str, Decimal], *, donut: bool) -> go.Figure:
     if donut:
         categories = [category for category in categories if totals[category] > 0]
     amounts = [float(totals[category]) for category in categories]
-    colors = [COLORS.get(category, "#7c3aed") for category in categories]
+    assigned = {}
+    used = set()
+    for category in sorted(totals, key=lambda name: (name not in COLORS, name)):
+        preferred = COLORS.get(category)
+        if preferred is not None and preferred not in used:
+            assigned[category] = preferred
+            used.add(preferred)
+            continue
+        color = next((value for value in (*EXTRA_CATEGORY_COLORS, *COLORS.values()) if value not in used), None)
+        if color is None:
+            color = f"hsl({len(used) * 137.508 % 360:.2f}, 65%, 44%)"
+        assigned[category] = color
+        used.add(color)
+    colors = [assigned[category] for category in categories]
     if donut:
         figure = go.Figure(go.Pie(
             labels=categories, values=amounts, sort=False, hole=.68, showlegend=True,

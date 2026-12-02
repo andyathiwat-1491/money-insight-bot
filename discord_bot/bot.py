@@ -1,6 +1,7 @@
 """Run Money Insight Bot for the configured Discord guild."""
 
 import asyncio
+from datetime import datetime
 import logging
 import sqlite3
 from hashlib import sha256
@@ -12,6 +13,7 @@ from discord import app_commands
 from discord.ext import tasks
 
 from discord_bot.receipt import MAX_BATCH_IMAGES, ReceiptBatch, ReceiptPreview, ReceiptSource, ReceiptUpload
+from discord_bot.production_receipt import ProductionReceiptReview, ReceiptReviewItem, expense_category_choices
 from services.expense import MAX_DESCRIPTION_LENGTH, parse_expense_amount, validate_expense_description
 from services.mvp import DemoStore, Expense, Store, StoreError, config, open_store, owner_id, today_report
 from services.receipt import MAX_RECEIPT_BYTES, recognize_receipt
@@ -44,9 +46,16 @@ async def read_receipt_image(image: discord.Attachment) -> bytes:
 
 
 class MoneyInsightBot(discord.Client):
-    def __init__(self, guild_id: int, store: Store | None = None, owner: int | None = None) -> None:
+    def __init__(
+        self, guild_id: int, store: Store | None = None, owner: int | None = None,
+        *, production_receipt_preview: bool = False, production_receipt_settings: dict[str, str] | None = None,
+    ) -> None:
         intents = discord.Intents.none()
         self.production = isinstance(store, ProductionStore)
+        self.production_receipt_settings = production_receipt_settings
+        self.production_commands = {"help", "expense"}
+        if self.production and production_receipt_preview:
+            self.production_commands.add("receipt")
         intents.dm_messages = not self.production
         super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none(), max_messages=None)
         self.development_guild = discord.Object(id=guild_id)
@@ -63,12 +72,12 @@ class MoneyInsightBot(discord.Client):
             ("summary", "Show your spending for today in Bangkok.", self.show_summary),
             ("receipt", RECEIPT_DESCRIPTION, self.review_receipt),
         ):
-            if self.production and name not in ("help", "expense"):
+            if self.production and name not in self.production_commands:
                 continue
-            self.tree.add_command(
-                app_commands.Command(name=name, description=description, callback=callback),
-                guild=self.development_guild,
-            )
+            command = app_commands.Command(name=name, description=description, callback=callback)
+            if self.production and name == "expense":
+                command.autocomplete("category")(self.expense_categories)
+            self.tree.add_command(command, guild=self.development_guild)
         if self.production:
             return
         self.dm_receipt = app_commands.Command(
@@ -145,6 +154,13 @@ class MoneyInsightBot(discord.Client):
             message = "Couldn't load spending. Check the configured data store."
         await interaction.followup.send(message, ephemeral=True)
 
+    async def expense_categories(
+        self, interaction: discord.Interaction, current: str,
+    ) -> list[app_commands.Choice[str]]:
+        if interaction.guild_id != self.development_guild.id or interaction.user.id != self.owner:
+            return []
+        return expense_category_choices(self.store.categories, current)
+
     @app_commands.describe(
         amount="Amount in THB, for example 125.50",
         category="Spending category, for example Food",
@@ -163,6 +179,10 @@ class MoneyInsightBot(discord.Client):
         if self.store is not None and interaction.user.id != self.owner:
             await interaction.response.send_message("This bot is limited to its configured owner.", ephemeral=True)
             return
+        await self.save_expense(interaction, amount, category, description)
+
+    async def save_expense(self, interaction: discord.Interaction, amount: str, category: str,
+                           description: str | None, *, booked_at: datetime | None = None) -> None:
         try:
             expense_amount = parse_expense_amount(amount)
             note = validate_expense_description(description)
@@ -174,13 +194,15 @@ class MoneyInsightBot(discord.Client):
             return
 
         details = f"{expense_amount:,.2f} THB · {discord.utils.escape_markdown(category)}"
+        if booked_at is not None:
+            details += f" · {booked_at:%d/%m/%Y}"
         if self.store is None:
             await interaction.response.send_message(f"**Preview only**\n{details}", ephemeral=True)
             return
 
         expense = Expense(
             interaction.user.id, interaction.application_id, interaction.id,
-            interaction.created_at, expense_amount, category, note,
+            booked_at if booked_at is not None else interaction.created_at, expense_amount, category, note,
         )
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
@@ -209,6 +231,14 @@ class MoneyInsightBot(discord.Client):
 
     @app_commands.describe(image="Optional single PNG or JPEG, up to 5 MB. Omit to upload up to 10.")
     async def review_receipt(self, interaction: discord.Interaction, image: discord.Attachment | None = None) -> None:
+        if self.production:
+            if not await self.authorize_receipt_preview(interaction):
+                return
+            if image is None:
+                await interaction.response.send_modal(ReceiptUpload(self.submit_receipts))
+            else:
+                await self.preview_production_receipts(interaction, [image])
+            return
         store = await self.receipt_store(interaction)
         if store is None:
             return
@@ -218,6 +248,10 @@ class MoneyInsightBot(discord.Client):
         await self.scan_receipts(interaction, store, [image], legacy_single=True)
 
     async def submit_receipts(self, interaction: discord.Interaction, images: list[discord.Attachment]) -> None:
+        if self.production:
+            if await self.authorize_receipt_preview(interaction):
+                await self.preview_production_receipts(interaction, images)
+            return
         store = await self.receipt_store(interaction)
         if store is not None:
             await self.scan_receipts(interaction, store, images)
@@ -246,10 +280,69 @@ class MoneyInsightBot(discord.Client):
         content, view = batch.next_preview(store, source, interaction.edit_original_response)
         await interaction.edit_original_response(content=content, view=view)
 
-    async def collect_receipts(self, store: DemoStore, source: ReceiptSource,
+    async def authorize_receipt_preview(self, interaction: discord.Interaction) -> bool:
+        if "receipt" in self.production_commands and interaction.user.id == self.owner:
+            if interaction.guild_id == self.development_guild.id:
+                return True
+            if (interaction.guild_id is None and getattr(self, "production_receipt_settings", None)
+                    and isinstance(interaction.channel, discord.DMChannel)
+                    and interaction.application_id == self.application_id):
+                return True
+        await interaction.response.send_message(
+            "การอ่านสลิปจำกัดเฉพาะเจ้าของในช่องทางที่ได้รับอนุญาต", ephemeral=True,
+        )
+        return False
+
+    async def preview_production_receipts(
+        self, interaction: discord.Interaction, images: list[discord.Attachment]
+    ) -> None:
+        if not 1 <= len(images) <= MAX_BATCH_IMAGES:
+            await interaction.response.send_message(RECEIPT_COUNT_MESSAGE, ephemeral=True)
+            return
+        if self.receipt_lock.locked():
+            await interaction.response.send_message(RECEIPT_BUSY_MESSAGE, ephemeral=True)
+            return
+        source = ReceiptSource(interaction.user.id, interaction.application_id, interaction.id)
+        async with self.receipt_lock:
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            batch, _ = await self.collect_receipts(None, source, images)
+        message_id = (await interaction.original_response()).id if batch.pending and getattr(
+            self, "production_receipt_settings", None,
+        ) else interaction.id
+        content, view = self.production_receipt_review(
+            batch, images, application=source.application, message=message_id,
+            dm_channel=interaction.channel_id if interaction.guild_id is None else None,
+        )
+        await interaction.edit_original_response(content=content, view=view)
+
+    def production_receipt_review(
+        self, batch: ReceiptBatch, images: list[discord.Attachment], *,
+        application: int, message: int, dm_channel: int | None,
+    ) -> tuple[str, ProductionReceiptReview | None]:
+        summary = (f"ได้รับ {batch.total} รูป · อ่านได้ {len(batch.pending)} รูป · "
+                   f"ซ้ำในชุด {batch.duplicates} รูป · อ่านไม่สำเร็จ {batch.failed} รูป")
+        settings = getattr(self, "production_receipt_settings", None)
+        if settings and batch.pending:
+            items = tuple(ReceiptReviewItem(number, draft, images[number - 1].id, image_hash)
+                          for number, draft, image_hash in batch.pending)
+            view = ProductionReceiptReview(
+                settings, self.store.categories, owner=self.owner, guild=self.development_guild.id,
+                application=application, message=message, dm_channel=dm_channel, items=items, summary=summary,
+            )
+            return view.content(), view
+        lines = ["**ผลอ่านสลิปเบื้องต้น**", "กรุณาตรวจผลกับภาพต้นฉบับ ระบบยังไม่ได้บันทึกรายการ"]
+        for number, draft, _ in batch.pending:
+            amount = f"{draft.amount:,.2f} บาท" if draft.amount is not None else "อ่านจำนวนเงินไม่ได้"
+            day = draft.day.isoformat() if draft.day else "อ่านวันที่ไม่ได้"
+            when = f" {draft.local_time:%H:%M}" if draft.local_time else ""
+            lines.append(f"รูปที่ {number} · {amount} · {day}{when}")
+        lines.append(summary)
+        return "\n".join(lines), None
+
+    async def collect_receipts(self, store: DemoStore | None, source: ReceiptSource,
                                images: list[discord.Attachment]) -> tuple[ReceiptBatch, str]:
         try:
-            generation = await asyncio.to_thread(store.receipt_generation)
+            generation = await asyncio.to_thread(store.receipt_generation) if store is not None else None
         except (StoreError, sqlite3.Error, OSError):
             return ReceiptBatch(len(images), failed=len(images)), "Could not verify the SQLite receipt store."
         if source.dm and generation != self.dm_receipt_generation:
@@ -267,11 +360,14 @@ class MoneyInsightBot(discord.Client):
                     batch.duplicates += 1
                     continue
                 seen.add(image_hash)
-                if await asyncio.to_thread(store.has_receipt, source.actor, image_hash):
+                if store is not None and await asyncio.to_thread(store.has_receipt, source.actor, image_hash):
                     batch.duplicates += 1
                     single_error = "This receipt has already been saved."
                     continue
-                draft = await asyncio.to_thread(recognize_receipt, data)
+                if store is None:
+                    draft = await asyncio.to_thread(recognize_receipt, data, fields_only=True)
+                else:
+                    draft = await asyncio.to_thread(recognize_receipt, data)
                 batch.pending.append((number, draft, image_hash))
             except ValueError as error:
                 batch.failed += 1
@@ -288,7 +384,7 @@ class MoneyInsightBot(discord.Client):
     async def setup_hook(self) -> None:
         commands = await self.tree.sync(guild=self.development_guild)
         if self.production:
-            if {command.name for command in commands} != {"help", "expense"}:
+            if {command.name for command in commands} != self.production_commands:
                 raise discord.DiscordException("Production commands did not synchronize.")
             if self.store.writes:
                 self.recover_pending.start()
@@ -336,7 +432,13 @@ def main(*, allow_development: bool = False) -> int:
                 raise StoreError("Use a separate Production Discord bot token.")
             if store.writes:
                 store.preflight()
-            MoneyInsightBot(store.guild, store, store.actor).run(token, log_handler=None)
+            MoneyInsightBot(
+                store.guild, store, store.actor,
+                production_receipt_preview=settings.get("SPENDING_PROD_RECEIPT_PREVIEW") == "1",
+                production_receipt_settings=settings if (
+                    not store.smoke_only and settings.get("SPENDING_PROD_RECEIPT_WRITES_ENABLED") == "1"
+                ) else None,
+            ).run(token, log_handler=None)
             return 0
         if not allow_development:
             raise StoreError("Configure this Discord bot for Production cloud access.")

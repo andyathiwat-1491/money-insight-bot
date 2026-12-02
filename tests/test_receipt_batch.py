@@ -58,15 +58,18 @@ class ReceiptBatchTests(unittest.IsolatedAsyncioTestCase):
         command = interaction()
         await self.bot.review_receipt(command)
         modal = command.response.send_modal.call_args.args[0]
-        upload = modal.to_components()[0]["component"]
+        upload, *additional = [label["component"] for label in modal.to_components()]
         self.assertEqual((upload["type"], upload["min_values"], upload["max_values"]), (19, 1, 10))
+        self.assertEqual(len(additional), 4)
+        self.assertTrue(all(item["max_values"] == 1 and not item["required"] for item in additional))
         submission = interaction(301)
         files = [b"first", b"second"]
         resolved = {ResolveKey(id=str(number), type=11): image for number, image in enumerate(files)}
         await modal._scheduled_task(
-            submission, [{"type": 18, "component": {
-                "type": 19, "custom_id": modal.files.custom_id, "values": ["0", "1"],
-            }}], resolved,
+            submission, [
+                {"type": 18, "component": {"type": 19, "custom_id": field.custom_id, "values": [str(index)]}}
+                for index, field in enumerate((modal.files, modal.additional_files[0]))
+            ], resolved,
         )
         view = submission.edit_original_response.call_args.kwargs["view"]
         self.assertIn("1 จาก 2", view.content())

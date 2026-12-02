@@ -9,3 +9,5 @@ Pillow>=10,<13
 psycopg[binary]>=3.2,<4
 fpdf2>=2.8.4,<3
 uharfbuzz>=0.40,<1
+pypdf>=5,<7
+pypdfium2>=4,<6

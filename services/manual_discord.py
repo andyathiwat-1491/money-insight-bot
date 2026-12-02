@@ -28,7 +28,22 @@ def webhook_path(url: str) -> str:
     return match[1]
 
 
-def send_webhook(path: str, filename: str, pdf: bytes) -> None:
+def verify_report_webhook(path: str, guild_id: str, channel_id: str) -> None:
+    try:
+        with closing(HTTPSConnection("discord.com", timeout=8)) as connection:
+            connection.request("GET", path, headers={"User-Agent": "DiscordBot (https://discord.com, 1.0)"})
+            response = connection.getresponse()
+            if response.status == 200:
+                webhook = json.loads(response.read(65537))
+                if (webhook.get("type") == 1 and webhook.get("name") == "Money Insight Monthly Report"
+                        and webhook.get("guild_id") == guild_id and webhook.get("channel_id") == channel_id):
+                    return
+    except (OSError, HTTPException, ValueError, TypeError, AttributeError, RecursionError):
+        pass
+    raise DiscordSendError("The webhook does not match the verified monthly report channel.")
+
+
+def send_webhook(path: str, filename: str, pdf: bytes, *, expected_channel_id: str | None = None) -> None:
     boundary = uuid4().hex
     payload = json.dumps({"attachments": [{"id": 0, "filename": filename}],
                           "allowed_mentions": {"parse": []}})
@@ -42,13 +57,17 @@ def send_webhook(path: str, filename: str, pdf: bytes) -> None:
         with closing(HTTPSConnection("discord.com", timeout=15)) as connection:
             connection.request("POST", f"{path}?wait=true", body=body, headers={
                 "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "User-Agent": "DiscordBot (https://discord.com, 1.0)",
             })
             response = connection.getresponse()
             if response.status == 200:
                 message = json.loads(response.read(65537))
                 if (isinstance(message, dict) and isinstance(message.get("id"), str)
-                        and message["id"].isdigit() and any(
+                        and message["id"].isdigit()
+                        and (expected_channel_id is None or message.get("channel_id") == expected_channel_id)
+                        and any(
                             isinstance(item, dict) and item.get("filename") == filename
+                            and (expected_channel_id is None or item.get("size") == len(pdf))
                             for item in message.get("attachments", [])
                         )):
                     return

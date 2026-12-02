@@ -10,17 +10,21 @@ from services.monthly_email import monthly_email
 from services.outlook_monthly import claim_outlook_draft, outlook_delivery, save_preview
 
 
+def recipient_fixture(number: int, domain: str = 'hotmail.com') -> str:
+    return f'outlook-test-{number:02d}@{domain}'
+
+
 class OutlookMonthlyTests(unittest.TestCase):
     def test_offline_preview_uses_utf8_and_validates_the_optional_hotmail_address(self) -> None:
         report = monthly_email([], datetime(2024, 2, 29, 17, tzinfo=timezone.utc))
         with tempfile.TemporaryDirectory() as folder:
             directory = Path(folder)
-            preview = save_preview(report, directory, "money-insight-synthetic-fixture-729be841-3@hotmail.com")
+            preview = save_preview(report, directory, recipient_fixture(1, 'hotmail.com'))
             self.assertEqual(preview.name, "monthly-2024-02.html")
             self.assertIn("อื่นๆ", preview.read_text(encoding="utf-8"))
             self.assertIn("29 Feb", preview.read_text(encoding="utf-8"))
             self.assertEqual(list(directory.iterdir()), [preview])
-            for address in ("university@example.invalid", "money-insight-synthetic-fixture-729be841-4@hotmail.com,money-insight-synthetic-fixture-729be841-5@hotmail.com"):
+            for address in (recipient_fixture(2, 'example.edu'), f"{recipient_fixture(10)},{recipient_fixture(11)}"):
                 with self.assertRaises(ValueError):
                     save_preview(report, directory, address)
 

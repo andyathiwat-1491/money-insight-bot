@@ -1,0 +1,59 @@
+{
+  "id": "MainPdfTrial2026",
+  "name": "Money Insight - MAIN monthly PDF trial",
+  "nodes": [
+    {
+      "id": "952be99a-d34c-4925-9706-ebcbbc32a075",
+      "name": "Run monthly PDF trial",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "aacd7fb6-035a-4a8d-b821-3bd02c067881",
+      "name": "Select report month (YYYY-MM)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [260, 0],
+      "parameters": {
+        "assignments": {"assignments": [
+          {"id": "b838fca0-c46b-4797-b8b7-71b8fa70d701", "name": "month", "value": "", "type": "string"}
+        ]},
+        "options": {}
+      }
+    },
+    {
+      "id": "eefc07c9-b81f-4686-9c81-5445d99b7d2d",
+      "name": "Request private report delivery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 0],
+      "retryOnFail": false,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MONEY_INSIGHT_N8N_TRIAL_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{"name": "Authorization", "value": "={{ 'Bearer ' + $env.MONEY_INSIGHT_N8N_TRIAL_TOKEN }}"}]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ month: $json.month || '', request_id: String($execution.id) }) }}",
+        "options": {"timeout": 90000}
+      }
+    }
+  ],
+  "connections": {
+    "Run monthly PDF trial": {"main": [[{"node": "Select report month (YYYY-MM)", "type": "main", "index": 0}]]},
+    "Select report month (YYYY-MM)": {"main": [[{"node": "Request private report delivery", "type": "main", "index": 0}]]}
+  },
+  "settings": {
+    "timezone": "Asia/Bangkok",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "active": false
+}
