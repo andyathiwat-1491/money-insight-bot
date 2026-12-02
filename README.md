@@ -168,11 +168,11 @@ Money Insight Bot เป็นระบบที่ช่วยบันทึ�
    ภาพประกอบที่ 8 ตัวอย่างรายงานสรุปค่าใช้จ่ายประจำเดือนที่ส่งเข้า Inbox ผ่าน Discord DM
 </p>
    <p align="center">
-   <img width="974" height="635" alt="image" src="https://github.com/user-attachments/assets/dfd447c7-0ff8-49fc-ac32-5a573bc074dd" />
+   <img width="974" height="635" alt="image" src="https://github.com/user-attachments/assets/dfd447c7-0ff8-49fc-ac32-5a573bc074dd"  />
    ภาพประกอบที่ 9 ตัวอย่างเนื้อหาภายในรายงานสรุปค่าใช้จ่ายประจำเดือน
 </p>
    <p align="center">
-   <img width="951" height="877" alt="image" src="https://github.com/user-attachments/assets/79bdfb46-5f69-4a51-89cc-837fe0a375fc" />
+   <img width="951" height="877" alt="image" src="https://github.com/user-attachments/assets/79bdfb46-5f69-4a51-89cc-837fe0a375fc"  />
    ภาพประกอบที่ 10 การตั้งเวลาทำงานอัตโนมัติด้วย n8n
 </p>
 
