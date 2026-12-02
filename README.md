@@ -157,15 +157,15 @@ Money Insight Bot เป็นระบบที่ช่วยบันทึ�
    - ประวัติรายการค่าใช้จ่าย (Transaction History) แสดงรายการย้อนหลังในรูปแบบตาราง พร้อมเครื่องมือสำหรับค้นหาและกรองข้อมูล
    - ตัวกรองข้อมูล (Filters) ผู้ใช้สามารถเลือกปี เดือน ช่วงวันที่ และหมวดหมู่ เพื่อวิเคราะห์ข้อมูลเฉพาะช่วงเวลาที่ต้องการ
    <p align="center">
-   
+   <img width="1659" height="703" alt="image" src="https://github.com/user-attachments/assets/48138a4c-7f09-4a5b-9c50-3a00c53d1266" />
    ภาพประกอบที่ 5 ภาพรวมค่าใช้จ่ายและตัวชี้วัดสำคัญบน Streamlit Dashboard   
 </p>
    <p align="center">
-   
-   ภาพประกอบที่ 6 กราฟแนวโน้มค่าใช้จ่ายรายวันและรายเดือน   
+   <img width="1616" height="873" alt="image" src="https://github.com/user-attachments/assets/99bd6e94-90a4-4674-b7b7-dcd68bbc74d0" />
+   ภาพประกอบที่ 6 กราฟแนวโน้มค่าใช้จ่ายรายวันเเละรายเดือน
 </p>
    <p align="center">
-   
+   <img width="1793" height="741" alt="image" src="https://github.com/user-attachments/assets/3aa5168a-ecf3-4f5b-b6b8-5af9de67c943" />
    ภาพประกอบที่ 7 กราฟวิเคราะห์ค่าใช้จ่ายตามหมวดหมู่และตารางประวัติรายการ
 </p>
 
@@ -179,12 +179,16 @@ Money Insight Bot เป็นระบบที่ช่วยบันทึ�
    จากการทดสอบที่ผ่านมา โครงการสามารถส่งรายงานสรุปเดือนพฤศจิกายน 2026 ไปยังบัญชี TEST ผ่าน Discord DM ได้สำเร็จ และมีการตั้งค่ารายงานรายเดือนผ่าน Windows Task Scheduler รวมถึงการทดสอบการทำงานแบบกำหนดเวลาแยกต่างหาก
    อย่างไรก็ตาม การทำงานอัตโนมัติของระบบในปัจจุบันยังอาศัยคอมพิวเตอร์ Windows ที่ติดตั้งโปรแกรมอยู่ ดังนั้นเครื่องคอมพิวเตอร์ต้องเปิดใช้งานและเชื่อมต่ออินเทอร์เน็ต รวมถึงอยู่ในสภาวะที่ Scheduled Task สามารถเข้าถึงข้อมูลที่จำเป็นได้
    <p align="center">
-   
-   ภาพประกอบที่ 8 ตัวอย่างรายงานสรุปค่าใช้จ่ายประจำเดือนผ่าน Discord DM
+   <img width="1919" height="1023" alt="image" src="https://github.com/user-attachments/assets/b7cd49a6-3b0e-40b4-a313-b5d50a2af236" />
+   ภาพประกอบที่ 8 ตัวอย่างรายงานสรุปค่าใช้จ่ายประจำเดือนที่ส่งเข้า Inbox ผ่าน Discord DM
+</p>
+   <p align="center">
+   <img width="974" height="635" alt="image" src="https://github.com/user-attachments/assets/dfd447c7-0ff8-49fc-ac32-5a573bc074dd" />
+   ภาพประกอบที่ 9 ตัวอย่างเนื้อหาภายในรายงานสรุปค่าใช้จ่ายประจำเดือน
 </p>
    <p align="center">
    
-   ภาพประกอบที่ 9 การตั้งเวลาทำงานอัตโนมัติด้วย Windows Task Scheduler
+   ภาพประกอบที่ 10 การตั้งเวลาทำงานอัตโนมัติด้วย Windows Task Scheduler
 </p>
 
 
