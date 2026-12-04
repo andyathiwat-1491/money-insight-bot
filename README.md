@@ -270,7 +270,7 @@ Money Insight Bot เป็นระบบที่ช่วยบันทึ�
 | 06 | [ตั้งค่า .env และจัดการความลับด้วย Windows DPAPI](docs/manual/06-credentials.md) |
 | 07 | [รันบอท ตรวจสลิป และเข้าใจกระบวนการ ETL](docs/manual/07-run-discord-etl.md) |
 | 08 | [เปิดและใช้งาน Streamlit Dashboard](docs/manual/08-streamlit.md) |
-| 09 | [ระบบรายงานอัตโนมัติด้วย n8n และ Windows Task Scheduler](docs/manual/09-automation.md) |
+| 09 | [ระบบรายงานอัตโนมัติด้วย n8n](docs/manual/09-automation.md) |
 | 10 | [ทดสอบทั้งระบบด้วยข้อมูลจำลอง](docs/manual/10-end-to-end-test.md) |
 | 11 | [แก้ปัญหาที่พบบ่อย](docs/manual/11-troubleshooting.md) |
 | 12 | [บำรุงรักษา สำรอง และกู้คืน](docs/manual/12-maintenance.md) |
